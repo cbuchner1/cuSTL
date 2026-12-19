@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/errors.hpp"
+#include "detail/unordered_table.hpp"
+#include "functional"
+#include "initializer_list"
+
+#include <cstddef>
+
+namespace cu_stl
+{
+  /** \brief Hash-table map with unique keys.
+   *
+   * The key/value pairs and bucket storage are managed. Public operations use
+   * the container's system-scope lock; see docs/design.md for the concurrency
+   * contract.
+   */
+  template<class Key, class T, class Hash = hash<Key>,
+           class KeyEqual = equal_to<Key>>
+  class unordered_map
+      : public detail::unordered_table<cu_stl::pair<const Key, T>, Key, Hash,
+                                       KeyEqual, false>
+  {
+  private:
+    using base_type = detail::unordered_table<cu_stl::pair<const Key, T>, Key,
+                                              Hash, KeyEqual, false>;
+
+  public:
+    using key_type = Key;
+    using mapped_type = T;
+    using value_type = cu_stl::pair<const Key, T>;
+    using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+    using hasher = Hash;
+    using key_equal = KeyEqual;
+    using reference = value_type&;
+    using const_reference = const value_type&;
+    using pointer = value_type*;
+    using const_pointer = const value_type*;
+    using iterator = typename base_type::iterator;
+    using const_iterator = typename base_type::const_iterator;
+
+    __host__ __device__ unordered_map() : base_type() {}
+
+    __host__ __device__ explicit unordered_map(
+        size_type bucket_count, const Hash& hash = Hash(),
+        const KeyEqual& equal = KeyEqual())
+        : base_type(bucket_count, hash, equal)
+    {
+    }
+
+    __host__ __device__ unordered_map(const Hash& hash, const KeyEqual& equal)
+        : base_type(hash, equal)
+    {
+    }
+
+    __host__ unordered_map(cu_stl::initializer_list<value_type> values)
+        : base_type()
+    {
+      for(const value_type& value : values)
+        this->insert(value);
+    }
+
+    __host__ __device__ unordered_map(const unordered_map& other)
+        : base_type(other)
+    {
+    }
+
+    __host__ __device__ unordered_map(unordered_map&& other)
+        : base_type(detail::move(other))
+    {
+    }
+
+    __host__ __device__ ~unordered_map() {}
+
+    __host__ __device__ unordered_map& operator=(const unordered_map& other)
+    {
+      base_type::operator=(other);
+      return *this;
+    }
+
+    __host__ __device__ unordered_map& operator=(unordered_map&& other)
+    {
+      base_type::operator=(detail::move(other));
+      return *this;
+    }
+
+    __host__ unordered_map& operator=(
+        cu_stl::initializer_list<value_type> values)
+    {
+      unordered_map replacement(values);
+      base_type::swap(replacement);
+      return *this;
+    }
+
+    __host__ __device__ cu_stl::pair<iterator, bool> insert(
+        const value_type& value)
+    {
+      return base_type::insert_unique(value);
+    }
+
+    __host__ __device__ cu_stl::pair<iterator, bool> insert(value_type&& value)
+    {
+      return base_type::insert_unique(detail::move(value));
+    }
+
+    template<class... Args>
+    __host__ __device__ cu_stl::pair<iterator, bool> emplace(Args&&... args)
+    {
+      return base_type::emplace_unique(detail::forward<Args>(args)...);
+    }
+
+    __host__ __device__ mapped_type& operator[](const key_type& key)
+    {
+      detail::system_lock_guard guard(this->mutex_);
+      iterator found = this->find_unlocked(key);
+      if(found != this->end_unlocked())
+        return found->second;
+
+      auto inserted =
+          this->emplace_unique_unlocked(key, mapped_type());
+      return inserted.first->second;
+    }
+
+    __host__ __device__ mapped_type& at(const key_type& key)
+    {
+      detail::system_lock_guard guard(this->mutex_);
+      iterator found = this->find_unlocked(key);
+      if(found == this->end_unlocked())
+        detail::fail_out_of_range("cu_stl::unordered_map::at: key not found");
+      return found->second;
+    }
+
+    __host__ __device__ const mapped_type& at(const key_type& key) const
+    {
+      detail::system_lock_guard guard(this->mutex_);
+      const_iterator found = this->find_const_unlocked(key);
+      if(found == this->end_unlocked())
+        detail::fail_out_of_range("cu_stl::unordered_map::at: key not found");
+      return found->second;
+    }
+  };
+} // namespace cu_stl

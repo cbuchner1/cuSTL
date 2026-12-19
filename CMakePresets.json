@@ -1,0 +1,72 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 20,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "nvcc",
+      "displayName": "g++ for host code, nvcc for CUDA",
+      "description": "Uses the same GCC toolchain for host and CUDA host code so that device-link symbols have a consistent ABI.",
+      "binaryDir": "${sourceDir}/build/nvcc",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_CUDA_COMPILER": "nvcc",
+        "CMAKE_CUDA_HOST_COMPILER": "g++",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_CUDA_ARCHITECTURES": "70",
+        "CU_STL_BUILD_TESTS": "ON",
+        "CU_STL_BUILD_EXAMPLES": "ON"
+      }
+    },
+    {
+      "name": "clang",
+      "displayName": "Clang 20+ as C++ and CUDA compiler",
+      "binaryDir": "${sourceDir}/build/clang",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_CUDA_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_CUDA_ARCHITECTURES": "70",
+        "CU_STL_BUILD_TESTS": "ON",
+        "CU_STL_BUILD_EXAMPLES": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "nvcc",
+      "configurePreset": "nvcc",
+      "jobs": 2
+    },
+    {
+      "name": "clang",
+      "configurePreset": "clang",
+      "jobs": 2
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "nvcc",
+      "configurePreset": "nvcc",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 1
+      }
+    },
+    {
+      "name": "clang",
+      "configurePreset": "clang",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 1
+      }
+    }
+  ]
+}

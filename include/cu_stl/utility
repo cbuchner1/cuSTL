@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/config.hpp"
+#include <cu_stl/type_traits>
+
+#include <cstddef>
+#include <type_traits>
+#include <utility>
+
+namespace cu_stl
+{
+  template<class T>
+  constexpr __host__ __device__ T&& declval() noexcept;
+
+  template<class T>
+  constexpr __host__ __device__ typename remove_reference<T>::type&& move(
+      T&& value) noexcept
+  {
+    return static_cast<typename remove_reference<T>::type&&>(value);
+  }
+
+  template<class T>
+  constexpr __host__ __device__ T&& forward(
+      typename remove_reference<T>::type& value) noexcept
+  {
+    return static_cast<T&&>(value);
+  }
+
+  template<class T>
+  constexpr __host__ __device__ T&& forward(
+      typename remove_reference<T>::type&& value) noexcept
+  {
+    static_assert(!is_lvalue_reference<T>::value,
+                  "cu_stl::forward cannot forward an rvalue as an lvalue");
+    return static_cast<T&&>(value);
+  }
+
+  template<class T>
+  __host__ __device__ constexpr void swap(T& lhs, T& rhs) noexcept(
+      is_nothrow_move_constructible<T>::value &&
+      is_nothrow_move_assignable<T>::value)
+  {
+    T temporary(cu_stl::move(lhs));
+    lhs = cu_stl::move(rhs);
+    rhs = cu_stl::move(temporary);
+  }
+
+  template<class T>
+  __host__ __device__ constexpr const T& min(const T& lhs, const T& rhs)
+  {
+    return rhs < lhs ? rhs : lhs;
+  }
+
+  template<class T>
+  __host__ __device__ constexpr const T& max(const T& lhs, const T& rhs)
+  {
+    return lhs < rhs ? rhs : lhs;
+  }
+
+  template<class T1, class T2>
+  struct pair
+  {
+    using first_type = T1;
+    using second_type = T2;
+
+    T1 first;
+    T2 second;
+
+    __host__ __device__ pair() : first(), second() {}
+
+    template<class U1, class U2,
+             enable_if_t<is_constructible<T1, U1&&>::value &&
+                             is_constructible<T2, U2&&>::value,
+                         int> = 0>
+    __host__ __device__ pair(U1&& value1, U2&& value2)
+        : first(forward<U1>(value1)), second(forward<U2>(value2))
+    {
+    }
+
+    template<class U1, class U2>
+    __host__ __device__ pair(const pair<U1, U2>& other)
+        : first(other.first), second(other.second)
+    {
+    }
+
+    template<class U1, class U2>
+    __host__ __device__ pair(pair<U1, U2>&& other)
+        : first(move(other.first)), second(move(other.second))
+    {
+    }
+
+    template<class U1, class U2>
+    __host__ __device__ pair(const std::pair<U1, U2>& other)
+        : first(other.first), second(other.second)
+    {
+    }
+
+    template<class U1, class U2>
+    __host__ __device__ pair(std::pair<U1, U2>&& other)
+        : first(move(other.first)), second(move(other.second))
+    {
+    }
+
+    __host__ __device__ pair(const pair& other)
+        : first(other.first), second(other.second)
+    {
+    }
+
+    __host__ __device__ pair(pair&& other)
+        : first(move(other.first)), second(move(other.second))
+    {
+    }
+
+    __host__ __device__ pair& operator=(const pair& other)
+    {
+      if(this != &other)
+      {
+        first = other.first;
+        second = other.second;
+      }
+      return *this;
+    }
+
+    __host__ __device__ pair& operator=(pair&& other)
+    {
+      if(this != &other)
+      {
+        first = move(other.first);
+        second = move(other.second);
+      }
+      return *this;
+    }
+
+    template<class U1, class U2>
+    __host__ __device__ pair& operator=(const pair<U1, U2>& other)
+    {
+      first = other.first;
+      second = other.second;
+      return *this;
+    }
+
+    template<class U1, class U2>
+    __host__ __device__ pair& operator=(pair<U1, U2>&& other)
+    {
+      first = move(other.first);
+      second = move(other.second);
+      return *this;
+    }
+
+    __host__ __device__ operator std::pair<T1, T2>() const
+    {
+      return std::pair<T1, T2>(first, second);
+    }
+  };
+
+  template<class T1, class T2>
+  __host__ __device__ pair<typename decay<T1>::type, typename decay<T2>::type>
+  make_pair(T1&& first_value, T2&& second_value)
+  {
+    using result_type =
+        pair<typename decay<T1>::type, typename decay<T2>::type>;
+    return result_type(forward<T1>(first_value), forward<T2>(second_value));
+  }
+
+  template<class T1, class T2>
+  __host__ __device__ bool operator==(const pair<T1, T2>& lhs,
+                                      const pair<T1, T2>& rhs)
+  {
+    return lhs.first == rhs.first && lhs.second == rhs.second;
+  }
+
+  template<class T1, class T2>
+  __host__ __device__ bool operator!=(const pair<T1, T2>& lhs,
+                                      const pair<T1, T2>& rhs)
+  {
+    return !(lhs == rhs);
+  }
+
+  template<class T1, class T2>
+  __host__ __device__ bool operator<(const pair<T1, T2>& lhs,
+                                     const pair<T1, T2>& rhs)
+  {
+    return lhs.first < rhs.first ||
+           (!(rhs.first < lhs.first) && lhs.second < rhs.second);
+  }
+
+  template<class T1, class T2>
+  __host__ __device__ bool operator<=(const pair<T1, T2>& lhs,
+                                      const pair<T1, T2>& rhs)
+  {
+    return !(rhs < lhs);
+  }
+
+  template<class T1, class T2>
+  __host__ __device__ bool operator>(const pair<T1, T2>& lhs,
+                                     const pair<T1, T2>& rhs)
+  {
+    return rhs < lhs;
+  }
+
+  template<class T1, class T2>
+  __host__ __device__ bool operator>=(const pair<T1, T2>& lhs,
+                                      const pair<T1, T2>& rhs)
+  {
+    return !(lhs < rhs);
+  }
+
+  template<class T>
+  struct tuple_size;
+
+  template<std::size_t I, class T>
+  struct tuple_element;
+
+  template<class T1, class T2>
+  struct tuple_size<pair<T1, T2>>
+      : integral_constant<std::size_t, 2>
+  {
+  };
+
+  template<class T1, class T2>
+  struct tuple_element<0, pair<T1, T2>>
+  {
+    using type = T1;
+  };
+
+  template<class T1, class T2>
+  struct tuple_element<1, pair<T1, T2>>
+  {
+    using type = T2;
+  };
+
+  template<class T>
+  inline constexpr std::size_t tuple_size_v = tuple_size<T>::value;
+
+  template<std::size_t I, class T1, class T2>
+  __host__ __device__ decltype(auto) get(pair<T1, T2>& value) noexcept
+  {
+    static_assert(I < 2, "cu_stl::get pair index out of range");
+    if constexpr(I == 0)
+      return (value.first);
+    else
+      return (value.second);
+  }
+
+  template<std::size_t I, class T1, class T2>
+  __host__ __device__ decltype(auto) get(const pair<T1, T2>& value) noexcept
+  {
+    static_assert(I < 2, "cu_stl::get pair index out of range");
+    if constexpr(I == 0)
+      return (value.first);
+    else
+      return (value.second);
+  }
+
+  template<std::size_t I, class T1, class T2>
+  __host__ __device__ decltype(auto) get(pair<T1, T2>&& value) noexcept
+  {
+    static_assert(I < 2, "cu_stl::get pair index out of range");
+    if constexpr(I == 0)
+      return move(value.first);
+    else
+      return move(value.second);
+  }
+
+  template<std::size_t I, class T1, class T2>
+  __host__ __device__ decltype(auto) get(const pair<T1, T2>&& value) noexcept
+  {
+    static_assert(I < 2, "cu_stl::get pair index out of range");
+    if constexpr(I == 0)
+      return move(value.first);
+    else
+      return move(value.second);
+  }
+} // namespace cu_stl

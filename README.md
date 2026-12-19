@@ -1,9 +1,398 @@
-# cuSTL – STL subset for CUDA & CPU with a managed heap
+## cuSTL – STL subset for CUDA & CPU using a managed heap
 
 <p align="center">
   <img src="images/cuSTL.png" alt="cuSTL logo" width="512">
 </p>
 
+## Development status
+
+cuSTL is still in a prototyping and experimental phase. Its API, container
+coverage, concurrency behavior, and packaging are subject to change, including
+incompatible changes. It is not production-ready; use it for evaluation,
+experiments, and prototypes rather than as a stable dependency.
+
+The current version is 0.1.0. The host-only algorithm subset is available, while
+device algorithms remain deferred to a later milestone.
+
 ## About
 
-This is being prototyped right now.
+cuSTL is a small, header-only subset of the C++ STL for objects that live in
+CUDAManagedHeap's managed heap. Its public namespace is `cu_stl`, and its
+headers follow the standard library spelling:
+
+```cpp
+#include <cu_stl/vector>
+#include <cu_stl/list>
+#include <cu_stl/forward_list>
+#include <cu_stl/deque>
+#include <cu_stl/map>
+#include <cu_stl/multimap>
+#include <cu_stl/set>
+#include <cu_stl/multiset>
+#include <cu_stl/unordered_map>
+#include <cu_stl/unordered_multimap>
+#include <cu_stl/unordered_set>
+#include <cu_stl/unordered_multiset>
+#include <cu_stl/array>
+#include <cu_stl/bitset>
+#include <cu_stl/string>
+#include <cu_stl/string_view>
+#include <cu_stl/stack>
+#include <cu_stl/queue>
+#include <cu_stl/priority_queue>
+#include <cu_stl/algorithm>
+```
+
+Containers and their nodes derive from `cu_managed::Object`. There is no
+standard allocator template parameter: element and node storage is allocated
+from the managed heap (through CUDAManagedHeap), not through a user-supplied
+allocator.
+
+Currently provided:
+
+| Header | Type |
+|---|---|
+| `<cu_stl/vector>` | `cu_stl::vector<T>`, `cu_stl::vector<bool>` |
+| `<cu_stl/list>` | `cu_stl::list<T>` |
+| `<cu_stl/forward_list>` | `cu_stl::forward_list<T>` |
+| `<cu_stl/deque>` | `cu_stl::deque<T>` |
+| `<cu_stl/map>` / `<cu_stl/multimap>` | `cu_stl::map<Key, T, Compare>`, `cu_stl::multimap<Key, T, Compare>` |
+| `<cu_stl/set>` / `<cu_stl/multiset>` | `cu_stl::set<Key, Compare>`, `cu_stl::multiset<Key, Compare>` |
+| `<cu_stl/unordered_map>` / `<cu_stl/unordered_multimap>` | `cu_stl::unordered_map<Key, T, Hash, KeyEqual>`, multi variant |
+| `<cu_stl/unordered_set>` / `<cu_stl/unordered_multiset>` | `cu_stl::unordered_set<Key, Hash, KeyEqual>`, multi variant |
+| `<cu_stl/array>` | `cu_stl::array<T, N>` |
+| `<cu_stl/bitset>` | `cu_stl::bitset<N>` |
+| `<cu_stl/string>` | `cu_stl::basic_string<CharT, Traits>`, `string`, `wstring`, `u16string`, `u32string`, `u8string` |
+| `<cu_stl/string_view>` | `cu_stl::basic_string_view<CharT, Traits>`, `string_view`, `wstring_view`, `u16string_view`, `u32string_view`, `u8string_view` |
+| `<cu_stl/stack>` | `cu_stl::stack<T, Container>` |
+| `<cu_stl/queue>` | `cu_stl::queue<T, Container>` |
+| `<cu_stl/priority_queue>` | `cu_stl::priority_queue<T, Container, Compare>` |
+| `<cu_stl/algorithm>` | host-only `sort`, `stable_sort`, `partial_sort`, searching/bounds, copy/transform/fill/generate/iota, remove/replace/reverse, accumulate, min/max, `for_each`, count, predicates |
+| `<cu_stl/iterator>` | iterator tags/traits, `reverse_iterator`, `move_iterator`, `begin`/`end` helpers, `advance`/`distance` |
+| `<cu_stl/functional>` | `less`, `greater`, `equal_to`, `not_equal_to`, `less_equal`, `greater_equal`, `hash` |
+| `<cu_stl/utility>`, `<cu_stl/tuple>` | `pair`, `make_pair`, `tuple`, `move`, `forward`, `swap`, `declval` |
+| `<cu_stl/type_traits>`, `<cu_stl/initializer_list>` | standard type-trait aliases and the device-compatible initializer-list alias |
+
+Container operations are available in host and device code. Host and device
+operations are serialized with a system-scope lock by default, so the containers
+can be used concurrently at operation granularity from host threads and CUDA
+threads. This is **not** a lock-free STL and it does not make references or
+iterators safe to use while another thread mutates the container. Algorithms
+in `<cu_stl/algorithm>` are currently host-only and operate directly on
+iterators without acquiring container locks. Initializer-
+list constructors are host-only because CUDA device code does not support
+`std::initializer_list`; the `cu_stl::initializer_list` alias is provided for
+portable spelling. See [Design notes](docs/design.md) for the concurrency
+contract, data-structure details, and the feasibility discussion.
+
+## Requirements
+
+- CMake 3.20 or newer
+- C++20 host and device code (CUDA 12.9 is the tested CUDA release)
+- CUDAManagedHeap 0.6.3 installed as the CMake package `cu_managed`
+- CUDA compute capability 7.0 or newer (CUDAManagedHeap requires system-scope
+  atomics)
+- CUDAManagedHeap's normal toolchain requirements, including relocatable device
+  code (RDC)
+
+## Building
+
+Install CUDAManagedHeap 0.6.3 first. From its checkout:
+
+```sh
+cmake -S . -B build \
+  -DCMAKE_INSTALL_PREFIX=/path/to/cu_managed/install
+cmake --build build --target install
+```
+
+Then configure cuSTL with that prefix:
+
+```sh
+cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/cu_managed/install
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+The repository includes presets for both supported CUDA compilers:
+
+```sh
+cmake --preset nvcc -DCMAKE_PREFIX_PATH=/path/to/cu_managed/install
+cmake --build --preset nvcc
+ctest --preset nvcc --output-on-failure
+
+cmake --preset clang -DCMAKE_PREFIX_PATH=/path/to/cu_managed/install
+cmake --build --preset clang
+ctest --preset clang --output-on-failure
+```
+
+The `nvcc` preset uses g++ for host code and nvcc for CUDA, with g++ as the
+CUDA host compiler, so host and device-link symbols share one ABI. The `clang`
+preset uses Clang 20+ as both the C++ and CUDA compiler. C++20 and CUDA 12.9 are
+the tested baseline.
+
+The tests build device code on every build. At runtime, a test uses the managed
+heap if a CUDA device with managed memory is available and otherwise exercises
+the host container logic on CUDAManagedHeap's explicit host fallback. The device
+tests skip cleanly when no GPU is present. The allocation split between
+contiguous buffers and `Object` nodes is documented in
+[Host fallback](docs/design.md#host-fallback).
+
+The full suite has been run on an NVIDIA TITAN V (compute capability 7.0) with
+CUDA 12.9 using both presets: all host and device tests passed, including the
+host/device concurrency and cross-translation-unit device-link tests. The
+concurrency suite exercises every owning container and the three adaptors on
+both host and device, including the proxy containers and host/device concurrent
+access to `unordered_map`. The nvcc device suite also passed
+`compute-sanitizer --tool memcheck` with zero errors. The host-fallback test
+path is also covered by Valgrind with no definite leaks. The suite currently
+contains 72 GoogleTest cases across 14 test binaries.
+
+Tests use GoogleTest v1.18.0, fetched by URL with a pinned SHA-256. An optional
+performance benchmark uses Google Benchmark v1.10.0, also pinned by SHA-256:
+
+```sh
+cmake -S . -B build-bench \
+  -DCMAKE_PREFIX_PATH=/path/to/cu_managed/install \
+  -DCU_STL_BUILD_TESTS=OFF \
+  -DCU_STL_BUILD_BENCHMARKS=ON
+cmake --build build-bench --target custl_benchmark
+./build-bench/benchmarks/custl_benchmark
+```
+
+## Examples
+
+[`examples/`](examples) separates 13 short host examples (each under 100 lines)
+in [`examples/host/`](examples/host) from the device examples in
+[`examples/device/`](examples/device). The host examples are introductory
+sequential-container, associative-container, bit/text, and adaptor exercises;
+see the [examples README](examples/README.md) for the list and run commands.
+CMake provides separate aggregate targets: `cu_stl_examples_host`,
+`cu_stl_examples_device`, and `cu_stl_examples`. The host examples use the
+host-only `<cu_stl/algorithm>` subset where useful and otherwise operate
+directly on the containers.
+
+## Device linking
+
+`cu_stl_configure()` calls CUDAManagedHeap's managed-object helper, which sets
+`CUDA_SEPARABLE_COMPILATION ON` and applies the compiler-specific flags needed
+for device-side `Object` allocation. Final targets that contain CUDA sources
+are device-linked by CMake. cuSTL is header-only, so the final link belongs to
+the consuming executable or shared library. The test suite includes a two-translation-unit device-link test that
+fails if a device symbol from another CUDA translation unit is not resolved.
+
+## CMake integration
+
+```cmake
+find_package(cu_stl 0.1.0 CONFIG REQUIRED)
+
+add_executable(my_app main.cu)
+target_link_libraries(my_app PRIVATE cu_stl::cu_stl)
+
+# Generates the CUDAManagedHeap configuration, enables Object new/delete (RDC),
+# and compiles CUDAManagedHeap's host API for this target. Extra arguments are
+# forwarded to cu_managed_configure().
+cu_stl_configure(my_app)
+```
+
+`cu_stl_configure()` is the convenience wrapper around
+`cu_managed_configure()`, `cu_managed_enable_managed_objects()`, and
+`cu_managed_enable_host_api()`. cuSTL itself only needs the managed-object mode.
+If the rest of the application also expects CUDAManagedHeap's global device
+`new`/`delete` replacement, additionally call
+`cu_managed_enable_global_heap(my_app)`; that is independent of cuSTL.
+
+
+### Matching another library's heap configuration
+
+Heap layout parameters are compile-time settings, not runtime options selected
+by `find_package()` or by `initHeap()`. cuSTL is an interface library and cannot
+itself be configured; configure each consumer target through
+`cu_stl_configure(target ...)`. Every argument after the target is forwarded to
+`cu_managed_configure()`.
+
+If the final device link also contains another library that uses CUDAManagedHeap
+with non-default parameters, pass those same parameters to
+`cu_stl_configure()`. For example, if another project uses this configuration:
+
+```cmake
+cu_stl_configure(my_app
+    PAGESIZE 32768
+    ACCESS_BLOCKS 8
+    REGIONSIZE 16
+    WASTEFACTOR 2
+    MIN_CHUNK_SIZE 0x20
+    DATA_ALIGNMENT 0x20
+    RESET_FREED_PAGES ON
+    LARGE_ALLOCATIONS ON
+    USE_COALESCING ON)
+```
+
+Every target that compiles managed headers or contributes device code to the
+final link must see the same generated `cu_managed::heap_config`. A mismatch is
+normally rejected at link time by CUDAManagedHeap's configuration anchor; across
+a shared-library boundary the runtime signature check in `initHeap()` is the
+remaining guard. Two libraries with incompatible heap configurations cannot be
+combined into one final device link; one must be reconfigured.
+
+`cu_stl_configure(my_app)` with no arguments selects CUDAManagedHeap's defaults.
+Do not use the no-argument form alongside a non-default library configuration.
+
+Runtime `initHeap(memsize, maxmemsize)` only chooses the initial and maximum
+arena sizes. The compile-time `heap_config` values must still match.
+
+To run cuSTL's own test, example, or benchmark targets with another library's
+configuration, pass the parameter list through the cache variable
+`CU_STL_HEAP_PARAMETERS`:
+
+```sh
+cmake -S . -B build/another-project -DCMAKE_PREFIX_PATH=/path/to/cu_managed \
+  -DCU_STL_HEAP_PARAMETERS='PAGESIZE;32768;ACCESS_BLOCKS;8;REGIONSIZE;16;WASTEFACTOR;2;MIN_CHUNK_SIZE;0x20;DATA_ALIGNMENT;0x20;RESET_FREED_PAGES;ON;LARGE_ALLOCATIONS;ON;USE_COALESCING;ON'
+```
+
+That variable affects only cuSTL's own targets; consumers still call
+`cu_stl_configure()` explicitly.
+
+## Using the containers
+
+The managed heap must be initialized before constructing objects for device
+use. A container object that is passed to a kernel must itself live in
+managed memory; a stack object is host-only. `new` on an `Object`-derived class
+uses the managed heap when one is active.
+
+```cpp
+#include <cu_managed/host.hpp>
+#include <cu_managed/object.cuh>
+#include <cu_stl/vector>
+
+#include <cuda_runtime.h>
+
+__global__ void fill(cu_stl::vector<int>* values)
+{
+  const int index = blockIdx.x * blockDim.x + threadIdx.x;
+  if(static_cast<std::size_t>(index) < values->size())
+    (*values)[index] += 1;
+}
+
+int main()
+{
+  cu_managed::host::initHeap(8U * 1024U * 1024U);
+
+  {
+    // Device-visible container object, owned by a managed host_unique_ptr.
+    auto values = cu_managed::make_host_unique<cu_stl::vector<int>>();
+    for(int i = 0; i < 8; ++i)
+      values->push_back(i);
+
+    fill<<<1, 8>>>(values.get());
+    cudaDeviceSynchronize();
+  }
+
+  // All container objects and managed pointers must be gone before this.
+  cu_managed::host::destroyHeap();
+}
+```
+
+A container allocated on the host stack is fine for host-only use. For a
+device-visible object, use `new`, `cu_managed::make_host_unique<T>(...)`, or
+another allocation mechanism that places the object in managed memory. Do not
+destroy the heap while container objects or iterators still reference it.
+
+cuSTL itself does not use `std::unique_ptr` or `std::shared_ptr`. If you need a
+smart pointer for a managed container or other managed data, use the managed
+smart pointers from `<cu_managed/memory>` (for example
+`cu_managed::make_host_unique`, `cu_managed::make_managed_shared`, and their
+device-side counterparts). Host-owned managed objects are created with
+`make_host_unique<T>(...)`; the returned pointer owns the object and the device
+may use `get()` but does not own it.
+
+## Deliberate limitations of this milestone
+
+- No standard allocator parameter; all storage comes from the managed heap.
+- No exceptions in device code: allocation failure traps. Host allocation
+  failures throw `std::bad_alloc` through CUDAManagedHeap.
+- References, pointers, `data()`, and iterators are not individually
+  synchronized. Do not hold them across a mutation by another thread.
+- Public operations are serialized; there is no parallel/readers-writer mode
+  yet. The lock can be compiled out for phase-separated use with
+  `CU_STL_ENABLE_SYNCHRONIZATION=0` fixed consistently for the whole program.
+- `map` and `set` use a treap, giving expected `O(log n)` operations. They do
+  not provide a worst-case complexity guarantee.
+- Range constructors, hints, node handles, custom allocators, and some less
+  commonly used STL member functions are not implemented yet.
+- `vector`, `list`, `forward_list`, `deque`, `map`, `multimap`, `set`,
+  `multiset`, the unordered containers, `array`, `bitset`, `basic_string`,
+  `vector<bool>`, and `basic_string_view` expose iterators and the common
+  begin/end helpers. `forward_list` is forward-only. The unordered containers
+  do not provide local bucket iterators. Reverse iterators are cuSTL's
+  device-capable adapter rather than `std::reverse_iterator`.
+- `basic_string` has no small-string optimization and no allocator. It allocates
+  a managed character buffer for non-empty strings and is not ABI-compatible
+  with `std::string`. `CharT` must be trivially copyable and trivially
+  destructible.
+- `deque` is a single managed ring buffer, not a block-map deque. Growth moves
+  elements, so reallocation invalidates references and iterators; this is weaker
+  than the reference-stability guarantee of `std::deque` at the two ends.
+- `array` derives from `cu_managed::Object` and carries a lock, so it is not an
+  aggregate like `std::array`. Exact-size brace construction is supported by a
+  variadic constructor; `array<T, N> a{}` default-initializes the elements.
+- `vector<bool>` uses bit-packed storage and proxy references/iterators.
+  `string_view` is a non-owning, unlocked view; the referenced characters must
+  outlive it and must not be mutated concurrently.
+- The adaptors derive from `cu_managed::Object`. `stack` and `queue` delegate
+  synchronization to their underlying container; `priority_queue` holds its own
+  lock because a push or pop is a multi-step heap operation.
+- There are no virtual functions. CUDA host and device vtables are not
+  interchangeable.
+- CUDAManagedHeap currently supports one process-global heap and one device per
+  heap; cuSTL inherits that constraint.
+
+## Future targets
+
+The host-only algorithm subset is implemented. Device algorithms are explicitly
+deferred until the execution-scope model is defined; see the
+[algorithm notes](docs/algorithms.md#future-work). Further possible targets
+include range constructors, node handles, hint-based insertion, local bucket
+iteration for unordered containers, and additional string/string-view search
+overloads. See the [design notes](docs/design.md) for the concurrency contract
+before planning concurrent use of any container.
+
+## Author
+
+Christian Buchner is the author and maintainer of cuSTL.
+
+### Author's Development Environment
+
+* My development environment is currently Ubuntu 22.04 with the clang-22
+  compiler and the CUDA 12.9 toolkit. I am using a powerful but somewhat dated
+  nVidia Titan V GPU, which no longer supports CUDA 13. My development CPU is an
+  Intel(R) Xeon(R) E3-1271 v3 with AVX/AVX2 support.
+
+## License
+
+cuSTL is licensed under the [MIT License](LICENSE). Copyright (C) 2026
+Christian Buchner.
+
+Contributions are accepted under the [Developer Certificate of Origin 1.1](CONTRIBUTING.md).
+Every commit must be signed off; see [CONTRIBUTING.md](CONTRIBUTING.md) for the
+full DCO text and instructions. Contributors retain copyright in their
+contributions, and no separate CLA is required.
+
+Third-party components retain their own licenses: CUDAManagedHeap is
+MIT-licensed with its original ScatterAlloc notices, GoogleTest is
+BSD-3-Clause, and Google Benchmark is Apache-2.0.
+
+## Documentation
+
+The documentation site is published at
+<https://cbuchner1.github.io/cuSTL/>. It is built from the Markdown and Doxygen
+comments in this repository and is not versioned yet. The GitHub Actions
+documentation workflow builds the site on pull requests and uploads the HTML as
+the `docs-html` artifact. When the repository plan supports GitHub Pages and the
+`CU_STL_DEPLOY_PAGES` Actions variable is set to `true`, the workflow also
+deploys the `main` branch to GitHub Pages. A scheduled job checks external links.
+
+- [Published documentation](https://cbuchner1.github.io/cuSTL/)
+- [Design notes and concurrency contract](docs/design.md)
+- [Algorithms and device-algorithm future work](docs/algorithms.md)
+- [CUDAManagedHeap integration notes](docs/cudamanagedheap-integration.md)
+- [CUDAManagedHeap 0.6.3 documentation](https://github.com/cbuchner1/CUDAManagedHeap)

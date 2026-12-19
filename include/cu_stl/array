@@ -1,0 +1,432 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/config.hpp"
+#include "detail/errors.hpp"
+#include "detail/synchronization.hpp"
+#include "detail/utility.hpp"
+#include <cu_managed/memory>
+#include <cu_stl/iterator>
+
+#include <cstddef>
+#include <type_traits>
+
+namespace cu_stl
+{
+  /**
+   * Fixed-size container with inline storage. Like std::array, it performs no
+   * allocation; the difference is that it derives from cu_managed::Object and
+   * serializes public operations so it fits the cuSTL host/device object model.
+   *
+   * The derived array is not an aggregate because of its Object base and lock.
+   * Exact-size brace construction is supported through a variadic constructor:
+   *   cu_stl::array<int, 3> values{1, 2, 3};
+   */
+  template<class T, std::size_t N>
+  class array : public cu_managed::Object
+  {
+  public:
+    using value_type = T;
+    using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+    using reference = T&;
+    using const_reference = const T&;
+    using pointer = T*;
+    using const_pointer = const T*;
+    using iterator = T*;
+    using const_iterator = const T*;
+    using reverse_iterator = cu_stl::reverse_iterator<iterator>;
+    using const_reverse_iterator = cu_stl::reverse_iterator<const_iterator>;
+
+    static_assert(N == 0 || cu_managed::is_heap_aligned_v<T>,
+                  "cu_stl::array element alignment exceeds the managed heap "
+                  "alignment configured by cu_managed");
+
+    __host__ __device__ array() noexcept(
+        std::is_nothrow_default_constructible<T>::value)
+    {
+      if constexpr(N > 0)
+      {
+        static_assert(std::is_default_constructible<T>::value,
+                      "cu_stl::array default construction requires a "
+                      "default-constructible element type");
+        if constexpr(std::is_nothrow_default_constructible<T>::value)
+        {
+          for(size_type index = 0; index < N; ++index)
+            cu_managed::default_construct_at(storage_pointer() + index);
+        }
+        else
+        {
+#if defined(__CUDA_ARCH__)
+          for(size_type index = 0; index < N; ++index)
+            cu_managed::default_construct_at(storage_pointer() + index);
+#else
+          size_type constructed = 0;
+          try
+          {
+            for(; constructed < N; ++constructed)
+              cu_managed::default_construct_at(storage_pointer() + constructed);
+          }
+          catch(...)
+          {
+            cu_managed::destroy_range(storage_pointer(),
+                                  storage_pointer() + constructed);
+            throw;
+          }
+#endif
+        }
+      }
+    }
+
+    template<class... Args,
+             typename std::enable_if<
+                 (N > 0 && sizeof...(Args) == N), int>::type = 0>
+    __host__ __device__ array(Args&&... args)
+    {
+      size_type constructed = 0;
+#if defined(__CUDA_ARCH__)
+      construct_all(storage_pointer(), constructed,
+                    detail::forward<Args>(args)...);
+#else
+      try
+      {
+        construct_all(storage_pointer(), constructed,
+                      detail::forward<Args>(args)...);
+      }
+      catch(...)
+      {
+        cu_managed::destroy_range(storage_pointer(),
+                              storage_pointer() + constructed);
+        throw;
+      }
+#endif
+    }
+
+    __host__ __device__ array(const array& other)
+    {
+      detail::system_lock_guard guard(other.mutex_);
+      if constexpr(N > 0)
+      {
+        size_type constructed = 0;
+#if defined(__CUDA_ARCH__)
+        for(; constructed < N; ++constructed)
+          cu_managed::construct_at(storage_pointer() + constructed,
+                               other.storage_pointer()[constructed]);
+#else
+        try
+        {
+          for(; constructed < N; ++constructed)
+            cu_managed::construct_at(storage_pointer() + constructed,
+                                 other.storage_pointer()[constructed]);
+        }
+        catch(...)
+        {
+          cu_managed::destroy_range(storage_pointer(),
+                                storage_pointer() + constructed);
+          throw;
+        }
+#endif
+      }
+    }
+
+    __host__ __device__ array(array&& other) noexcept(
+        std::is_nothrow_move_constructible<T>::value)
+    {
+      detail::system_lock_guard guard(other.mutex_);
+      if constexpr(N > 0)
+      {
+        if constexpr(std::is_nothrow_move_constructible<T>::value)
+        {
+          for(size_type index = 0; index < N; ++index)
+            cu_managed::construct_at(
+                storage_pointer() + index,
+                detail::move(other.storage_pointer()[index]));
+        }
+        else
+        {
+          size_type constructed = 0;
+#if defined(__CUDA_ARCH__)
+          for(; constructed < N; ++constructed)
+            cu_managed::construct_at(
+                storage_pointer() + constructed,
+                detail::move(other.storage_pointer()[constructed]));
+#else
+          try
+          {
+            for(; constructed < N; ++constructed)
+              cu_managed::construct_at(
+                  storage_pointer() + constructed,
+                  detail::move(other.storage_pointer()[constructed]));
+          }
+          catch(...)
+          {
+            cu_managed::destroy_range(storage_pointer(),
+                                  storage_pointer() + constructed);
+            throw;
+          }
+#endif
+        }
+      }
+    }
+
+    __host__ __device__ ~array()
+    {
+      if constexpr(N > 0 && !std::is_trivially_destructible<T>::value)
+        cu_managed::destroy_range(storage_pointer(), storage_pointer() + N);
+    }
+
+    __host__ __device__ array& operator=(const array& other)
+    {
+      if(this != &other)
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        if constexpr(N > 0)
+        {
+          for(size_type index = 0; index < N; ++index)
+            storage_pointer()[index] = other.storage_pointer()[index];
+        }
+      }
+      return *this;
+    }
+
+    __host__ __device__ array& operator=(array&& other) noexcept(
+        std::is_nothrow_move_assignable<T>::value)
+    {
+      if(this != &other)
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        if constexpr(N > 0)
+        {
+          for(size_type index = 0; index < N; ++index)
+            storage_pointer()[index] =
+                detail::move(other.storage_pointer()[index]);
+        }
+      }
+      return *this;
+    }
+
+    __host__ __device__ static constexpr size_type size() noexcept
+    {
+      return N;
+    }
+
+    __host__ __device__ static constexpr size_type max_size() noexcept
+    {
+      return N;
+    }
+
+    __host__ __device__ static constexpr bool empty() noexcept
+    {
+      return N == 0;
+    }
+
+    __host__ __device__ pointer data() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return storage_pointer();
+    }
+
+    __host__ __device__ const_pointer data() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return storage_pointer();
+    }
+
+    __host__ __device__ iterator begin() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return storage_pointer();
+    }
+
+    __host__ __device__ const_iterator begin() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return storage_pointer();
+    }
+
+    __host__ __device__ const_iterator cbegin() const noexcept
+    {
+      return begin();
+    }
+
+    __host__ __device__ iterator end() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return end_pointer_unlocked();
+    }
+
+    __host__ __device__ const_iterator end() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return end_pointer_unlocked();
+    }
+
+    __host__ __device__ const_iterator cend() const noexcept
+    {
+      return end();
+    }
+
+    __host__ __device__ reverse_iterator rbegin() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return reverse_iterator(end_pointer_unlocked());
+    }
+
+    __host__ __device__ const_reverse_iterator rbegin() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return const_reverse_iterator(end_pointer_unlocked());
+    }
+
+    __host__ __device__ const_reverse_iterator crbegin() const noexcept
+    {
+      return rbegin();
+    }
+
+    __host__ __device__ reverse_iterator rend() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return reverse_iterator(storage_pointer());
+    }
+
+    __host__ __device__ const_reverse_iterator rend() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return const_reverse_iterator(storage_pointer());
+    }
+
+    __host__ __device__ const_reverse_iterator crend() const noexcept
+    {
+      return rend();
+    }
+
+    __host__ __device__ reference operator[](size_type index) noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return storage_pointer()[index];
+    }
+
+    __host__ __device__ const_reference operator[](
+        size_type index) const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return storage_pointer()[index];
+    }
+
+    __host__ __device__ reference at(size_type index)
+    {
+      detail::system_lock_guard guard(mutex_);
+      if(index >= N)
+        detail::fail_out_of_range("cu_stl::array::at: index out of range");
+      return storage_pointer()[index];
+    }
+
+    __host__ __device__ const_reference at(size_type index) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      if(index >= N)
+        detail::fail_out_of_range("cu_stl::array::at: index out of range");
+      return storage_pointer()[index];
+    }
+
+    __host__ __device__ reference front() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return storage_pointer()[0];
+    }
+
+    __host__ __device__ const_reference front() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return storage_pointer()[0];
+    }
+
+    __host__ __device__ reference back() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return storage_pointer()[N - 1];
+    }
+
+    __host__ __device__ const_reference back() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return storage_pointer()[N - 1];
+    }
+
+    __host__ __device__ void fill(const T& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      if constexpr(N > 0)
+      {
+        for(size_type index = 0; index < N; ++index)
+          storage_pointer()[index] = value;
+      }
+    }
+
+    __host__ __device__ void swap(array& other) noexcept(
+        std::is_nothrow_swappable<T>::value)
+    {
+      if(this != &other)
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        if constexpr(N > 0)
+        {
+          for(size_type index = 0; index < N; ++index)
+            detail::swap(storage_pointer()[index],
+                         other.storage_pointer()[index]);
+        }
+      }
+    }
+
+  private:
+    __host__ __device__ T* storage_pointer() noexcept
+    {
+      if constexpr(N == 0)
+        return nullptr;
+      else
+        return reinterpret_cast<T*>(storage_);
+    }
+
+    __host__ __device__ const T* storage_pointer() const noexcept
+    {
+      if constexpr(N == 0)
+        return nullptr;
+      else
+        return reinterpret_cast<const T*>(storage_);
+    }
+
+    __host__ __device__ T* end_pointer_unlocked() noexcept
+    {
+      if constexpr(N == 0)
+        return nullptr;
+      else
+        return storage_pointer() + N;
+    }
+
+    __host__ __device__ const T* end_pointer_unlocked() const noexcept
+    {
+      if constexpr(N == 0)
+        return nullptr;
+      else
+        return storage_pointer() + N;
+    }
+
+    template<class... Args>
+    __host__ __device__ static void construct_all(
+        T* pointer, size_type& constructed, Args&&... args)
+    {
+      (void)pointer;
+      (void)constructed;
+      ((cu_managed::construct_at(pointer + constructed,
+                             detail::forward<Args>(args)),
+        ++constructed),
+       ...);
+    }
+
+    mutable detail::system_mutex mutex_;
+    alignas(T) unsigned char storage_[N == 0 ? 1 : N * sizeof(T)];
+  };
+} // namespace cu_stl

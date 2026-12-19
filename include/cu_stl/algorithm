@@ -1,0 +1,622 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+// Host-only algorithm subset. Device algorithms are deliberately deferred
+// until a safe execution-scope model is defined; see docs/algorithms.md.
+
+#include "detail/config.hpp"
+#include "detail/utility.hpp"
+#include "functional"
+#include "utility"
+#include <cu_stl/iterator>
+
+namespace cu_stl
+{
+  namespace detail
+  {
+    template<class Iterator>
+    __host__ void swap_elements(Iterator first, Iterator second)
+    {
+      using value_type = typename iterator_traits<Iterator>::value_type;
+      value_type temporary = cu_stl::move(*first);
+      *first = cu_stl::move(*second);
+      *second = cu_stl::move(temporary);
+    }
+
+    template<class RandomIt, class Compare>
+    __host__ void sift_down(RandomIt first,
+                            typename iterator_traits<RandomIt>::difference_type root,
+                            typename iterator_traits<RandomIt>::difference_type count,
+                            Compare compare)
+    {
+      using difference_type =
+          typename iterator_traits<RandomIt>::difference_type;
+      while(true)
+      {
+        const difference_type left = root * 2 + 1;
+        if(left >= count)
+          return;
+        difference_type child = left;
+        if(left + 1 < count && compare(*(first + left), *(first + left + 1)))
+          child = left + 1;
+        if(!compare(*(first + root), *(first + child)))
+          return;
+        swap_elements(first + root, first + child);
+        root = child;
+      }
+    }
+  } // namespace detail
+
+  /** \defgroup cu_stl_algorithms Host-only algorithms
+   * \brief Host-only algorithm subset.
+   *
+   * These algorithms operate on iterators and do not acquire container locks.
+   * Device algorithms are deferred until the execution-scope model is defined;
+   * see docs/algorithms.md for the current scope and future direction.
+   *
+   * @{
+   */
+
+  template<class ForwardIt, class T, class Compare>
+  __host__ ForwardIt lower_bound(ForwardIt, ForwardIt, const T&, Compare);
+
+  template<class ForwardIt, class T, class Compare>
+  __host__ ForwardIt upper_bound(ForwardIt, ForwardIt, const T&, Compare);
+
+  template<class ForwardIt, class T, class Compare>
+  __host__ bool binary_search(ForwardIt, ForwardIt, const T&, Compare);
+
+  template<class ForwardIt, class T, class Compare>
+  __host__ cu_stl::pair<ForwardIt, ForwardIt> equal_range(
+      ForwardIt, ForwardIt, const T&, Compare);
+
+  template<class ForwardIt, class Compare>
+  __host__ ForwardIt min_element(ForwardIt, ForwardIt, Compare);
+
+  template<class ForwardIt, class Compare>
+  __host__ ForwardIt max_element(ForwardIt, ForwardIt, Compare);
+
+  template<class ForwardIt, class Compare>
+  __host__ cu_stl::pair<ForwardIt, ForwardIt> minmax_element(
+      ForwardIt, ForwardIt, Compare);
+
+  template<class InputIt, class OutputIt>
+  __host__ OutputIt copy(InputIt first, InputIt last, OutputIt result)
+  {
+    for(; first != last; ++first, ++result)
+      *result = *first;
+    return result;
+  }
+
+  template<class InputIt, class OutputIt>
+  __host__ OutputIt copy_n(InputIt first, typename iterator_traits<InputIt>::difference_type count,
+                           OutputIt result)
+  {
+    for(typename iterator_traits<InputIt>::difference_type index = 0;
+        index < count; ++index, ++first, ++result)
+      *result = *first;
+    return result;
+  }
+
+  template<class InputIt, class OutputIt, class Predicate>
+  __host__ OutputIt copy_if(InputIt first, InputIt last, OutputIt result,
+                            Predicate predicate)
+  {
+    for(; first != last; ++first)
+    {
+      if(predicate(*first))
+      {
+        *result = *first;
+        ++result;
+      }
+    }
+    return result;
+  }
+
+  template<class InputIt, class OutputIt, class UnaryOperation>
+  __host__ OutputIt transform(InputIt first, InputIt last, OutputIt result,
+                              UnaryOperation operation)
+  {
+    for(; first != last; ++first, ++result)
+      *result = operation(*first);
+    return result;
+  }
+
+  template<class InputIt1, class InputIt2, class OutputIt,
+           class BinaryOperation>
+  __host__ OutputIt transform(InputIt1 first1, InputIt1 last1, InputIt2 first2,
+                              OutputIt result, BinaryOperation operation)
+  {
+    for(; first1 != last1; ++first1, ++first2, ++result)
+      *result = operation(*first1, *first2);
+    return result;
+  }
+
+  template<class ForwardIt, class T>
+  __host__ void fill(ForwardIt first, ForwardIt last, const T& value)
+  {
+    for(; first != last; ++first)
+      *first = value;
+  }
+
+  template<class OutputIt, class Size, class T>
+  __host__ OutputIt fill_n(OutputIt first, Size count, const T& value)
+  {
+    for(Size index = 0; index < count; ++index, ++first)
+      *first = value;
+    return first;
+  }
+
+  /** \brief Assign values produced by a generator to a range. */
+  template<class ForwardIt, class Generator>
+  __host__ void generate(ForwardIt first, ForwardIt last, Generator generator)
+  {
+    for(; first != last; ++first)
+      *first = generator();
+  }
+
+  /** \brief Assign values produced by a generator to a counted range. */
+  template<class OutputIt, class Size, class Generator>
+  __host__ OutputIt generate_n(OutputIt first, Size count, Generator generator)
+  {
+    for(Size index = 0; index < count; ++index, ++first)
+      *first = generator();
+    return first;
+  }
+
+  /** \brief Assign consecutive values to a range. */
+  template<class ForwardIt, class T>
+  __host__ void iota(ForwardIt first, ForwardIt last, T value)
+  {
+    for(; first != last; ++first, ++value)
+      *first = value;
+  }
+
+  template<class ForwardIt, class T>
+  __host__ ForwardIt remove(ForwardIt first, ForwardIt last, const T& value)
+  {
+    ForwardIt result = first;
+    for(; first != last; ++first)
+    {
+      if(!(*first == value))
+      {
+        if(result != first)
+          *result = cu_stl::move(*first);
+        ++result;
+      }
+    }
+    return result;
+  }
+
+  template<class ForwardIt, class Predicate>
+  __host__ ForwardIt remove_if(ForwardIt first, ForwardIt last,
+                               Predicate predicate)
+  {
+    ForwardIt result = first;
+    for(; first != last; ++first)
+    {
+      if(!predicate(*first))
+      {
+        if(result != first)
+          *result = cu_stl::move(*first);
+        ++result;
+      }
+    }
+    return result;
+  }
+
+  template<class ForwardIt, class T>
+  __host__ void replace(ForwardIt first, ForwardIt last, const T& old_value,
+                        const T& new_value)
+  {
+    for(; first != last; ++first)
+      if(*first == old_value)
+        *first = new_value;
+  }
+
+  template<class ForwardIt, class Predicate, class T>
+  __host__ void replace_if(ForwardIt first, ForwardIt last,
+                           Predicate predicate, const T& new_value)
+  {
+    for(; first != last; ++first)
+      if(predicate(*first))
+        *first = new_value;
+  }
+
+  template<class BidirectionalIt>
+  __host__ void reverse(BidirectionalIt first, BidirectionalIt last)
+  {
+    while(first != last)
+    {
+      --last;
+      if(first == last)
+        break;
+      detail::swap_elements(first, last);
+      ++first;
+    }
+  }
+
+  template<class ForwardIt, class T>
+  __host__ ForwardIt find(ForwardIt first, ForwardIt last, const T& value)
+  {
+    for(; first != last; ++first)
+      if(*first == value)
+        return first;
+    return last;
+  }
+
+  template<class InputIt, class Predicate>
+  __host__ InputIt find_if(InputIt first, InputIt last, Predicate predicate)
+  {
+    for(; first != last; ++first)
+      if(predicate(*first))
+        return first;
+    return last;
+  }
+
+  template<class InputIt, class Predicate>
+  __host__ InputIt find_if_not(InputIt first, InputIt last,
+                               Predicate predicate)
+  {
+    for(; first != last; ++first)
+      if(!predicate(*first))
+        return first;
+    return last;
+  }
+
+  template<class InputIt, class Predicate>
+  __host__ bool all_of(InputIt first, InputIt last, Predicate predicate)
+  {
+    for(; first != last; ++first)
+      if(!predicate(*first))
+        return false;
+    return true;
+  }
+
+  template<class InputIt, class Predicate>
+  __host__ bool any_of(InputIt first, InputIt last, Predicate predicate)
+  {
+    for(; first != last; ++first)
+      if(predicate(*first))
+        return true;
+    return false;
+  }
+
+  template<class InputIt, class Predicate>
+  __host__ bool none_of(InputIt first, InputIt last, Predicate predicate)
+  {
+    return !any_of(first, last, predicate);
+  }
+
+  template<class InputIt1, class InputIt2>
+  __host__ bool equal(InputIt1 first1, InputIt1 last1, InputIt2 first2)
+  {
+    for(; first1 != last1; ++first1, ++first2)
+      if(!(*first1 == *first2))
+        return false;
+    return true;
+  }
+
+  template<class InputIt1, class InputIt2, class Predicate>
+  __host__ bool equal(InputIt1 first1, InputIt1 last1, InputIt2 first2,
+                      Predicate predicate)
+  {
+    for(; first1 != last1; ++first1, ++first2)
+      if(!predicate(*first1, *first2))
+        return false;
+    return true;
+  }
+
+  template<class InputIt1, class InputIt2>
+  __host__ cu_stl::pair<InputIt1, InputIt2> mismatch(InputIt1 first1,
+                                                     InputIt1 last1,
+                                                     InputIt2 first2)
+  {
+    for(; first1 != last1; ++first1, ++first2)
+      if(!(*first1 == *first2))
+        break;
+    return cu_stl::pair<InputIt1, InputIt2>(first1, first2);
+  }
+
+  template<class InputIt1, class InputIt2, class Predicate>
+  __host__ cu_stl::pair<InputIt1, InputIt2> mismatch(InputIt1 first1,
+                                                     InputIt1 last1,
+                                                     InputIt2 first2,
+                                                     Predicate predicate)
+  {
+    for(; first1 != last1; ++first1, ++first2)
+      if(!predicate(*first1, *first2))
+        break;
+    return cu_stl::pair<InputIt1, InputIt2>(first1, first2);
+  }
+
+  template<class InputIt, class T>
+  __host__ T accumulate(InputIt first, InputIt last, T initial)
+  {
+    for(; first != last; ++first)
+      initial = initial + *first;
+    return initial;
+  }
+
+  template<class InputIt, class T, class BinaryOperation>
+  __host__ T accumulate(InputIt first, InputIt last, T initial,
+                        BinaryOperation operation)
+  {
+    for(; first != last; ++first)
+      initial = operation(initial, *first);
+    return initial;
+  }
+
+  template<class ForwardIt, class T>
+  __host__ ForwardIt lower_bound(ForwardIt first, ForwardIt last,
+                                 const T& value)
+  {
+    using value_type = typename iterator_traits<ForwardIt>::value_type;
+    return cu_stl::lower_bound(first, last, value, less<value_type>());
+  }
+
+  template<class ForwardIt, class T, class Compare>
+  __host__ ForwardIt lower_bound(ForwardIt first, ForwardIt last,
+                                 const T& value, Compare compare)
+  {
+    using difference_type =
+        typename iterator_traits<ForwardIt>::difference_type;
+    difference_type count = cu_stl::distance(first, last);
+    while(count > 0)
+    {
+      const difference_type step = count / 2;
+      ForwardIt middle = first;
+      cu_stl::advance(middle, step);
+      if(compare(*middle, value))
+      {
+        first = ++middle;
+        count -= step + 1;
+      }
+      else
+      {
+        count = step;
+      }
+    }
+    return first;
+  }
+
+  template<class ForwardIt, class T>
+  __host__ ForwardIt upper_bound(ForwardIt first, ForwardIt last,
+                                 const T& value)
+  {
+    using value_type = typename iterator_traits<ForwardIt>::value_type;
+    return cu_stl::upper_bound(first, last, value, less<value_type>());
+  }
+
+  template<class ForwardIt, class T, class Compare>
+  __host__ ForwardIt upper_bound(ForwardIt first, ForwardIt last,
+                                 const T& value, Compare compare)
+  {
+    using difference_type =
+        typename iterator_traits<ForwardIt>::difference_type;
+    difference_type count = cu_stl::distance(first, last);
+    while(count > 0)
+    {
+      const difference_type step = count / 2;
+      ForwardIt middle = first;
+      cu_stl::advance(middle, step);
+      if(!compare(value, *middle))
+      {
+        first = ++middle;
+        count -= step + 1;
+      }
+      else
+      {
+        count = step;
+      }
+    }
+    return first;
+  }
+
+  template<class ForwardIt, class T>
+  __host__ bool binary_search(ForwardIt first, ForwardIt last,
+                              const T& value)
+  {
+    using value_type = typename iterator_traits<ForwardIt>::value_type;
+    return cu_stl::binary_search(first, last, value, less<value_type>());
+  }
+
+  template<class ForwardIt, class T, class Compare>
+  __host__ bool binary_search(ForwardIt first, ForwardIt last,
+                              const T& value, Compare compare)
+  {
+    ForwardIt found = cu_stl::lower_bound(first, last, value, compare);
+    return found != last && !compare(value, *found);
+  }
+
+  template<class ForwardIt, class T>
+  __host__ cu_stl::pair<ForwardIt, ForwardIt> equal_range(
+      ForwardIt first, ForwardIt last, const T& value)
+  {
+    using value_type = typename iterator_traits<ForwardIt>::value_type;
+    return cu_stl::equal_range(first, last, value, less<value_type>());
+  }
+
+  template<class ForwardIt, class T, class Compare>
+  __host__ cu_stl::pair<ForwardIt, ForwardIt> equal_range(
+      ForwardIt first, ForwardIt last, const T& value, Compare compare)
+  {
+    return cu_stl::pair<ForwardIt, ForwardIt>(
+        cu_stl::lower_bound(first, last, value, compare),
+        cu_stl::upper_bound(first, last, value, compare));
+  }
+
+  template<class ForwardIt>
+  __host__ ForwardIt min_element(ForwardIt first, ForwardIt last)
+  {
+    using value_type = typename iterator_traits<ForwardIt>::value_type;
+    return cu_stl::min_element(first, last, less<value_type>());
+  }
+
+  template<class ForwardIt, class Compare>
+  __host__ ForwardIt min_element(ForwardIt first, ForwardIt last,
+                                 Compare compare)
+  {
+    if(first == last)
+      return last;
+    ForwardIt smallest = first;
+    for(++first; first != last; ++first)
+      if(compare(*first, *smallest))
+        smallest = first;
+    return smallest;
+  }
+
+  template<class ForwardIt>
+  __host__ ForwardIt max_element(ForwardIt first, ForwardIt last)
+  {
+    using value_type = typename iterator_traits<ForwardIt>::value_type;
+    return cu_stl::max_element(first, last, less<value_type>());
+  }
+
+  template<class ForwardIt, class Compare>
+  __host__ ForwardIt max_element(ForwardIt first, ForwardIt last,
+                                 Compare compare)
+  {
+    if(first == last)
+      return last;
+    ForwardIt largest = first;
+    for(++first; first != last; ++first)
+      if(compare(*largest, *first))
+        largest = first;
+    return largest;
+  }
+
+  template<class ForwardIt>
+  __host__ cu_stl::pair<ForwardIt, ForwardIt> minmax_element(
+      ForwardIt first, ForwardIt last)
+  {
+    using value_type = typename iterator_traits<ForwardIt>::value_type;
+    return cu_stl::minmax_element(first, last, less<value_type>());
+  }
+
+  template<class ForwardIt, class Compare>
+  __host__ cu_stl::pair<ForwardIt, ForwardIt> minmax_element(
+      ForwardIt first, ForwardIt last, Compare compare)
+  {
+    if(first == last)
+      return cu_stl::pair<ForwardIt, ForwardIt>(last, last);
+    ForwardIt smallest = first;
+    ForwardIt largest = first;
+    for(++first; first != last; ++first)
+    {
+      if(compare(*first, *smallest))
+        smallest = first;
+      if(!compare(*first, *largest))
+        largest = first;
+    }
+    return cu_stl::pair<ForwardIt, ForwardIt>(smallest, largest);
+  }
+
+  template<class InputIt, class Function>
+  __host__ Function for_each(InputIt first, InputIt last, Function function)
+  {
+    for(; first != last; ++first)
+      function(*first);
+    return function;
+  }
+
+  template<class InputIt, class T>
+  __host__ typename iterator_traits<InputIt>::difference_type count(
+      InputIt first, InputIt last, const T& value)
+  {
+    using difference_type =
+        typename iterator_traits<InputIt>::difference_type;
+    difference_type result = 0;
+    for(; first != last; ++first)
+      if(*first == value)
+        ++result;
+    return result;
+  }
+
+  template<class InputIt, class Predicate>
+  __host__ typename iterator_traits<InputIt>::difference_type count_if(
+      InputIt first, InputIt last, Predicate predicate)
+  {
+    using difference_type =
+        typename iterator_traits<InputIt>::difference_type;
+    difference_type result = 0;
+    for(; first != last; ++first)
+      if(predicate(*first))
+        ++result;
+    return result;
+  }
+
+  template<class RandomIt, class Compare>
+  __host__ void sort(RandomIt first, RandomIt last, Compare compare)
+  {
+    using difference_type =
+        typename iterator_traits<RandomIt>::difference_type;
+    const difference_type count = last - first;
+    for(difference_type start = count / 2; start > 0; --start)
+      detail::sift_down(first, start - 1, count, compare);
+    for(difference_type end = count; end > 1; --end)
+    {
+      detail::swap_elements(first, first + end - 1);
+      detail::sift_down(first, 0, end - 1, compare);
+    }
+  }
+
+  template<class RandomIt>
+  __host__ void sort(RandomIt first, RandomIt last)
+  {
+    using value_type = typename iterator_traits<RandomIt>::value_type;
+    cu_stl::sort(first, last, less<value_type>());
+  }
+
+  template<class RandomIt, class Compare>
+  __host__ void stable_sort(RandomIt first, RandomIt last, Compare compare)
+  {
+    for(RandomIt current = first; current != last; ++current)
+    {
+      RandomIt scan = current;
+      while(scan != first)
+      {
+        RandomIt previous = scan;
+        --previous;
+        if(!compare(*scan, *previous))
+          break;
+        detail::swap_elements(scan, previous);
+        scan = previous;
+      }
+    }
+  }
+
+  template<class RandomIt>
+  __host__ void stable_sort(RandomIt first, RandomIt last)
+  {
+    using value_type = typename iterator_traits<RandomIt>::value_type;
+    cu_stl::stable_sort(first, last, less<value_type>());
+  }
+
+  template<class RandomIt, class Compare>
+  __host__ void partial_sort(RandomIt first, RandomIt middle, RandomIt last,
+                             Compare compare)
+  {
+    for(RandomIt current = first; current != middle; ++current)
+    {
+      RandomIt smallest = current;
+      for(RandomIt scan = current + 1; scan != last; ++scan)
+        if(compare(*scan, *smallest))
+          smallest = scan;
+      if(smallest != current)
+        detail::swap_elements(current, smallest);
+    }
+  }
+
+  template<class RandomIt>
+  __host__ void partial_sort(RandomIt first, RandomIt middle, RandomIt last)
+  {
+    using value_type = typename iterator_traits<RandomIt>::value_type;
+    cu_stl::partial_sort(first, middle, last, less<value_type>());
+  }
+
+  /** @} */
+} // namespace cu_stl

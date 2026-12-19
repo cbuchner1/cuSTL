@@ -1,0 +1,793 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/config.hpp"
+#include "detail/errors.hpp"
+#include "detail/synchronization.hpp"
+#include "detail/utility.hpp"
+#include <cu_managed/memory>
+#include <cu_stl/iterator>
+
+#include <cstddef>
+#include <cstdint>
+#include "initializer_list"
+#include <new>
+#include <type_traits>
+
+namespace cu_stl
+{
+  /**
+   * A contiguous container in the spirit of std::vector. The container object
+   * and its element buffer both live in managed memory when a managed heap is
+   * active, so the same object can be used from host code and CUDA kernels.
+   *
+   * Public operations serialize on a system-scope lock. References, pointers
+   * and iterators returned by the container are not individually locked; do
+   * not use them concurrently with a mutation (see docs/design.md).
+   */
+  template<class T>
+  class vector : public cu_managed::Object
+  {
+  private:
+    using storage_type = cu_managed::managed_raw_array<
+        T, cu_managed::allocation_fallback::host_malloc>;
+
+  public:
+    using value_type = T;
+    using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+    using reference = T&;
+    using const_reference = const T&;
+    using pointer = T*;
+    using const_pointer = const T*;
+    using iterator = T*;
+    using const_iterator = const T*;
+    using reverse_iterator = cu_stl::reverse_iterator<iterator>;
+    using const_reverse_iterator = cu_stl::reverse_iterator<const_iterator>;
+
+    static_assert(cu_managed::is_heap_aligned_v<T>,
+                  "cu_stl::vector element alignment exceeds the managed heap "
+                  "alignment configured by cu_managed");
+
+    __host__ __device__ vector() noexcept {}
+
+    __host__ __device__ explicit vector(size_type count)
+    {
+      reserve_impl(count);
+#if defined(__CUDA_ARCH__)
+      for(size_type index = 0; index < count; ++index)
+        cu_managed::construct_at(data_ + index);
+      size_ = count;
+#else
+      size_type constructed = 0;
+      try
+      {
+        for(; constructed < count; ++constructed)
+          cu_managed::construct_at(data_ + constructed);
+      }
+      catch(...)
+      {
+        cu_managed::destroy_range(data_, data_ + constructed);
+        release_storage();
+        throw;
+      }
+      size_ = count;
+#endif
+    }
+
+    __host__ __device__ vector(size_type count, const T& value)
+    {
+      reserve_impl(count);
+#if defined(__CUDA_ARCH__)
+      for(size_type index = 0; index < count; ++index)
+        cu_managed::construct_at(data_ + index, value);
+      size_ = count;
+#else
+      size_type constructed = 0;
+      try
+      {
+        for(; constructed < count; ++constructed)
+          cu_managed::construct_at(data_ + constructed, value);
+      }
+      catch(...)
+      {
+        cu_managed::destroy_range(data_, data_ + constructed);
+        release_storage();
+        throw;
+      }
+      size_ = count;
+#endif
+    }
+
+    __host__ vector(cu_stl::initializer_list<T> values)
+    {
+      reserve_impl(values.size());
+#if defined(__CUDA_ARCH__)
+      size_type constructed = 0;
+      for(const T& value : values)
+        cu_managed::construct_at(data_ + constructed++, value);
+      size_ = values.size();
+#else
+      size_type constructed = 0;
+      try
+      {
+        for(const T& value : values)
+          cu_managed::construct_at(data_ + constructed++, value);
+      }
+      catch(...)
+      {
+        cu_managed::destroy_range(data_, data_ + constructed);
+        release_storage();
+        throw;
+      }
+      size_ = values.size();
+#endif
+    }
+
+    __host__ __device__ vector(const vector& other)
+    {
+      detail::system_lock_guard guard(other.mutex_);
+      copy_from_unlocked(other);
+    }
+
+    __host__ __device__ vector(vector&& other) noexcept
+    {
+      detail::system_lock_guard guard(other.mutex_);
+      storage_ = detail::move(other.storage_);
+      data_ = other.data_;
+      size_ = other.size_;
+      capacity_ = other.capacity_;
+      other.data_ = nullptr;
+      other.size_ = 0;
+      other.capacity_ = 0;
+    }
+
+    __host__ __device__ ~vector()
+    {
+      release_storage();
+    }
+
+    __host__ __device__ vector& operator=(const vector& other)
+    {
+      if(this != &other)
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        vector copy;
+        copy.copy_from_unlocked(other);
+        swap_storage(copy);
+      }
+      return *this;
+    }
+
+    __host__ __device__ vector& operator=(vector&& other) noexcept
+    {
+      if(this != &other)
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        release_storage();
+        storage_ = detail::move(other.storage_);
+        data_ = other.data_;
+        size_ = other.size_;
+        capacity_ = other.capacity_;
+        other.data_ = nullptr;
+        other.size_ = 0;
+        other.capacity_ = 0;
+      }
+      return *this;
+    }
+
+    __host__ vector& operator=(cu_stl::initializer_list<T> values)
+    {
+      detail::system_lock_guard guard(mutex_);
+      vector replacement(values);
+      swap_storage(replacement);
+      return *this;
+    }
+
+    __host__ __device__ void swap(vector& other) noexcept
+    {
+      if(this != &other)
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        swap_storage(other);
+      }
+    }
+
+    __host__ __device__ size_type size() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return size_;
+    }
+
+    __host__ __device__ size_type capacity() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return capacity_;
+    }
+
+    __host__ __device__ bool empty() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return size_ == 0;
+    }
+
+    __host__ __device__ size_type max_size() const noexcept
+    {
+      return static_cast<size_type>(-1) / sizeof(T);
+    }
+
+    __host__ __device__ void reserve(size_type count)
+    {
+      detail::system_lock_guard guard(mutex_);
+      reserve_impl(count);
+    }
+
+    __host__ __device__ void shrink_to_fit()
+    {
+      detail::system_lock_guard guard(mutex_);
+      if(capacity_ == size_)
+        return;
+      if(size_ == 0)
+      {
+        release_storage();
+        return;
+      }
+
+      auto new_storage = allocate_storage(size_);
+      T* new_data = new_storage.data();
+      size_type constructed = 0;
+#if defined(__CUDA_ARCH__)
+      for(; constructed < size_; ++constructed)
+        cu_managed::relocate_construct(new_data + constructed, data_[constructed]);
+#else
+      try
+      {
+        for(; constructed < size_; ++constructed)
+          cu_managed::relocate_construct(new_data + constructed, data_[constructed]);
+      }
+      catch(...)
+      {
+        cu_managed::destroy_range(new_data, new_data + constructed);
+        throw;
+      }
+#endif
+      cu_managed::destroy_range(data_, data_ + size_);
+      storage_ = detail::move(new_storage);
+      data_ = new_data;
+      capacity_ = size_;
+    }
+
+    __host__ __device__ void resize(size_type count)
+    {
+      detail::system_lock_guard guard(mutex_);
+      if(count < size_)
+      {
+        cu_managed::destroy_range(data_ + count, data_ + size_);
+        size_ = count;
+        return;
+      }
+      if(count == size_)
+        return;
+
+      if(count > capacity_)
+        reserve_impl(growth_capacity(count));
+
+      size_type constructed = size_;
+#if defined(__CUDA_ARCH__)
+      for(; constructed < count; ++constructed)
+        cu_managed::construct_at(data_ + constructed);
+#else
+      try
+      {
+        for(; constructed < count; ++constructed)
+          cu_managed::construct_at(data_ + constructed);
+      }
+      catch(...)
+      {
+        cu_managed::destroy_range(data_ + size_, data_ + constructed);
+        throw;
+      }
+#endif
+      size_ = count;
+    }
+
+    __host__ __device__ void resize(size_type count, const T& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      if(count <= size_)
+      {
+        if(count < size_)
+        {
+          cu_managed::destroy_range(data_ + count, data_ + size_);
+          size_ = count;
+        }
+        return;
+      }
+
+      // Copy the fill value before a possible reallocation invalidates a
+      // reference into this vector.
+      T copy(value);
+      if(count > capacity_)
+        reserve_impl(growth_capacity(count));
+
+      size_type constructed = size_;
+#if defined(__CUDA_ARCH__)
+      for(; constructed < count; ++constructed)
+        cu_managed::construct_at(data_ + constructed, copy);
+#else
+      try
+      {
+        for(; constructed < count; ++constructed)
+          cu_managed::construct_at(data_ + constructed, copy);
+      }
+      catch(...)
+      {
+        cu_managed::destroy_range(data_ + size_, data_ + constructed);
+        throw;
+      }
+#endif
+      size_ = count;
+    }
+
+    __host__ __device__ void clear() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      cu_managed::destroy_range(data_, end_pointer_unlocked());
+      size_ = 0;
+    }
+
+    __host__ __device__ T* data() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return data_;
+    }
+
+    __host__ __device__ const T* data() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return data_;
+    }
+
+    __host__ __device__ iterator begin() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return data_;
+    }
+
+    __host__ __device__ const_iterator begin() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return data_;
+    }
+
+    __host__ __device__ const_iterator cbegin() const noexcept
+    {
+      return begin();
+    }
+
+    __host__ __device__ iterator end() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return end_pointer_unlocked();
+    }
+
+    __host__ __device__ const_iterator end() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return end_pointer_unlocked();
+    }
+
+    __host__ __device__ const_iterator cend() const noexcept
+    {
+      return end();
+    }
+
+    __host__ __device__ reverse_iterator rbegin() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return reverse_iterator(end_pointer_unlocked());
+    }
+
+    __host__ __device__ const_reverse_iterator rbegin() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return const_reverse_iterator(end_pointer_unlocked());
+    }
+
+    __host__ __device__ const_reverse_iterator crbegin() const noexcept
+    {
+      return rbegin();
+    }
+
+    __host__ __device__ reverse_iterator rend() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return reverse_iterator(data_);
+    }
+
+    __host__ __device__ const_reverse_iterator rend() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return const_reverse_iterator(data_);
+    }
+
+    __host__ __device__ const_reverse_iterator crend() const noexcept
+    {
+      return rend();
+    }
+
+    __host__ __device__ reference operator[](size_type index) noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return data_[index];
+    }
+
+    __host__ __device__ const_reference operator[](size_type index) const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return data_[index];
+    }
+
+    __host__ __device__ reference at(size_type index)
+    {
+      detail::system_lock_guard guard(mutex_);
+      if(index >= size_)
+        detail::fail_out_of_range("cu_stl::vector::at: index out of range");
+      return data_[index];
+    }
+
+    __host__ __device__ const_reference at(size_type index) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      if(index >= size_)
+        detail::fail_out_of_range("cu_stl::vector::at: index out of range");
+      return data_[index];
+    }
+
+    __host__ __device__ reference front() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return data_[0];
+    }
+
+    __host__ __device__ const_reference front() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return data_[0];
+    }
+
+    __host__ __device__ reference back() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return data_[size_ - 1];
+    }
+
+    __host__ __device__ const_reference back() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return data_[size_ - 1];
+    }
+
+    __host__ __device__ void push_back(const T& value)
+    {
+      emplace_back(value);
+    }
+
+    __host__ __device__ void push_back(T&& value)
+    {
+      emplace_back(detail::move(value));
+    }
+
+    template<class... Args>
+    __host__ __device__ reference emplace_back(Args&&... args)
+    {
+      detail::system_lock_guard guard(mutex_);
+      if(size_ == capacity_)
+      {
+        insert_at_unlocked(size_, detail::forward<Args>(args)...);
+      }
+      else
+      {
+        cu_managed::construct_at(data_ + size_, detail::forward<Args>(args)...);
+        ++size_;
+      }
+      return data_[size_ - 1];
+    }
+
+    __host__ __device__ void pop_back() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      --size_;
+      cu_managed::destroy_at(data_ + size_);
+    }
+
+    __host__ __device__ iterator insert(const_iterator position, const T& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      return insert_at_unlocked(index_of_unlocked(position), value);
+    }
+
+    __host__ __device__ iterator insert(const_iterator position, T&& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      return insert_at_unlocked(index_of_unlocked(position), detail::move(value));
+    }
+
+    template<class... Args>
+    __host__ __device__ iterator emplace(const_iterator position, Args&&... args)
+    {
+      detail::system_lock_guard guard(mutex_);
+      return insert_at_unlocked(index_of_unlocked(position),
+                                detail::forward<Args>(args)...);
+    }
+
+    __host__ __device__ iterator erase(const_iterator position)
+    {
+      detail::system_lock_guard guard(mutex_);
+      const size_type index = index_of_unlocked(position);
+      if(index == size_)
+        detail::fail_out_of_range("cu_stl::vector::erase: invalid iterator");
+      return erase_range_unlocked(index, index + 1);
+    }
+
+    __host__ __device__ iterator erase(const_iterator first, const_iterator last)
+    {
+      detail::system_lock_guard guard(mutex_);
+      const size_type begin_index = index_of_unlocked(first);
+      const size_type end_index = index_of_unlocked(last);
+      if(end_index < begin_index)
+        detail::fail_out_of_range("cu_stl::vector::erase: invalid range");
+      return erase_range_unlocked(begin_index, end_index);
+    }
+
+  private:
+    __host__ __device__ static size_type maximum_capacity() noexcept
+    {
+      return static_cast<size_type>(-1) / sizeof(T);
+    }
+
+    __host__ __device__ void check_capacity(size_type count) const
+    {
+      if(count > maximum_capacity())
+        detail::fail_length_error("cu_stl::vector capacity exceeds max_size");
+    }
+
+    __host__ __device__ storage_type allocate_storage(size_type count)
+    {
+      check_capacity(count);
+      return storage_type(count);
+    }
+
+    __host__ __device__ T* end_pointer_unlocked() const noexcept
+    {
+      return data_ == nullptr ? nullptr : data_ + size_;
+    }
+
+    __host__ __device__ void release_storage() noexcept
+    {
+      if(data_ != nullptr)
+        cu_managed::destroy_range(data_, end_pointer_unlocked());
+      storage_.reset();
+      data_ = nullptr;
+      size_ = 0;
+      capacity_ = 0;
+    }
+
+    __host__ __device__ void swap_storage(vector& other) noexcept
+    {
+      storage_.swap(other.storage_);
+      detail::swap(data_, other.data_);
+      detail::swap(size_, other.size_);
+      detail::swap(capacity_, other.capacity_);
+    }
+
+    __host__ __device__ void copy_from_unlocked(const vector& other)
+    {
+      const size_type count = other.size_;
+      auto new_storage = allocate_storage(count);
+      T* new_data = new_storage.data();
+      size_type constructed = 0;
+#if defined(__CUDA_ARCH__)
+      for(; constructed < count; ++constructed)
+        cu_managed::construct_at(new_data + constructed, other.data_[constructed]);
+#else
+      try
+      {
+        for(; constructed < count; ++constructed)
+          cu_managed::construct_at(new_data + constructed,
+                               other.data_[constructed]);
+      }
+      catch(...)
+      {
+        cu_managed::destroy_range(new_data, new_data + constructed);
+        throw;
+      }
+#endif
+
+      cu_managed::destroy_range(data_, end_pointer_unlocked());
+      storage_ = detail::move(new_storage);
+      data_ = new_data;
+      size_ = count;
+      capacity_ = count;
+    }
+
+    __host__ __device__ size_type growth_capacity(size_type required) const
+    {
+      check_capacity(required);
+      size_type result = capacity_ == 0 ? 1 : capacity_;
+      while(result < required)
+      {
+        if(result > maximum_capacity() / 2)
+        {
+          result = required;
+          break;
+        }
+        result *= 2;
+      }
+      if(result < required)
+        result = required;
+      return result;
+    }
+
+    __host__ __device__ void reserve_impl(size_type count)
+    {
+      if(count <= capacity_)
+        return;
+      check_capacity(count);
+
+      auto new_storage = allocate_storage(count);
+      T* new_data = new_storage.data();
+      size_type constructed = 0;
+#if defined(__CUDA_ARCH__)
+      for(; constructed < size_; ++constructed)
+        cu_managed::relocate_construct(new_data + constructed, data_[constructed]);
+#else
+      try
+      {
+        for(; constructed < size_; ++constructed)
+          cu_managed::relocate_construct(new_data + constructed, data_[constructed]);
+      }
+      catch(...)
+      {
+        cu_managed::destroy_range(new_data, new_data + constructed);
+        throw;
+      }
+#endif
+
+      cu_managed::destroy_range(data_, end_pointer_unlocked());
+      storage_ = detail::move(new_storage);
+      data_ = new_data;
+      capacity_ = count;
+    }
+
+    template<class... Args>
+    __host__ __device__ iterator insert_at_unlocked(size_type index, Args&&... args)
+    {
+      if(index > size_)
+        detail::fail_out_of_range(
+            "cu_stl::vector::insert: iterator out of range");
+      if(size_ == maximum_capacity())
+        detail::fail_length_error("cu_stl::vector size exceeds max_size");
+
+      size_type new_capacity = capacity_;
+      if(new_capacity < size_ + 1)
+        new_capacity = growth_capacity(size_ + 1);
+
+      auto new_storage = allocate_storage(new_capacity);
+      T* new_data = new_storage.data();
+
+      // Construct the new element first. If it is an alias for an old element,
+      // that element is still intact at this point.
+      bool inserted = false;
+      size_type left_constructed = 0;
+      size_type right_constructed = 0;
+#if defined(__CUDA_ARCH__)
+      cu_managed::construct_at(new_data + index, detail::forward<Args>(args)...);
+      inserted = true;
+      for(size_type i = 0; i < index; ++i, ++left_constructed)
+        cu_managed::relocate_construct(new_data + i, data_[i]);
+      for(size_type i = index; i < size_; ++i, ++right_constructed)
+        cu_managed::relocate_construct(new_data + i + 1, data_[i]);
+#else
+      try
+      {
+        cu_managed::construct_at(new_data + index, detail::forward<Args>(args)...);
+        inserted = true;
+        for(size_type i = 0; i < index; ++i, ++left_constructed)
+          cu_managed::relocate_construct(new_data + i, data_[i]);
+        for(size_type i = index; i < size_; ++i, ++right_constructed)
+          cu_managed::relocate_construct(new_data + i + 1, data_[i]);
+      }
+      catch(...)
+      {
+        if(inserted)
+          cu_managed::destroy_at(new_data + index);
+        cu_managed::destroy_range(new_data, new_data + left_constructed);
+        cu_managed::destroy_range(new_data + index + 1,
+                              new_data + index + 1 + right_constructed);
+        throw;
+      }
+#endif
+
+      cu_managed::destroy_range(data_, end_pointer_unlocked());
+      storage_ = detail::move(new_storage);
+      data_ = new_data;
+      capacity_ = new_capacity;
+      ++size_;
+      return data_ + index;
+    }
+
+    __host__ __device__ iterator erase_range_unlocked(size_type first,
+                                                     size_type last)
+    {
+      if(first == last)
+        return data_ == nullptr ? nullptr : data_ + first;
+      if(first > last || last > size_)
+        detail::fail_out_of_range("cu_stl::vector::erase: invalid range");
+
+      const size_type new_capacity = capacity_;
+      auto new_storage = allocate_storage(new_capacity);
+      T* new_data = new_storage.data();
+      const size_type removed = last - first;
+      const size_type new_size = size_ - removed;
+      size_type constructed = 0;
+
+#if defined(__CUDA_ARCH__)
+      for(size_type i = 0; i < first; ++i, ++constructed)
+        cu_managed::relocate_construct(new_data + constructed, data_[i]);
+      for(size_type i = last; i < size_; ++i, ++constructed)
+        cu_managed::relocate_construct(new_data + constructed, data_[i]);
+#else
+      try
+      {
+        for(size_type i = 0; i < first; ++i, ++constructed)
+          cu_managed::relocate_construct(new_data + constructed, data_[i]);
+        for(size_type i = last; i < size_; ++i, ++constructed)
+          cu_managed::relocate_construct(new_data + constructed, data_[i]);
+      }
+      catch(...)
+      {
+        cu_managed::destroy_range(new_data, new_data + constructed);
+        throw;
+      }
+#endif
+
+      cu_managed::destroy_range(data_, end_pointer_unlocked());
+      storage_ = detail::move(new_storage);
+      data_ = new_data;
+      size_ = new_size;
+      return data_ + first;
+    }
+
+    __host__ __device__ size_type index_of_unlocked(const_iterator position) const
+    {
+      if(data_ == nullptr)
+      {
+        if(position != nullptr)
+          detail::fail_out_of_range(
+              "cu_stl::vector: iterator does not belong to this vector");
+        return 0;
+      }
+      const auto position_address =
+          reinterpret_cast<std::uintptr_t>(position);
+      const auto begin_address = reinterpret_cast<std::uintptr_t>(data_);
+      const auto end_address =
+          reinterpret_cast<std::uintptr_t>(data_ + size_);
+      if(position_address < begin_address || position_address > end_address)
+        detail::fail_out_of_range(
+            "cu_stl::vector: iterator does not belong to this vector");
+      return static_cast<size_type>(position - data_);
+    }
+
+    mutable detail::system_mutex mutex_;
+    storage_type storage_;
+    T* data_ = nullptr;
+    size_type size_ = 0;
+    size_type capacity_ = 0;
+  };
+} // namespace cu_stl
+
+#include "detail/vector_bool.hpp"

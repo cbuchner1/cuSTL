@@ -1,0 +1,419 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/config.hpp"
+#include "detail/errors.hpp"
+#include "detail/synchronization.hpp"
+#include "detail/utility.hpp"
+#include "functional"
+#include <cu_stl/iterator>
+#include <cu_stl/string>
+
+#include <cstddef>
+#include <cstdint>
+
+namespace cu_stl
+{
+  /**
+   * Non-owning view over a contiguous character range. A view is cheap to
+   * copy, does not derive from cu_managed::Object, and performs no locking;
+   * its referent must outlive the view and must not be mutated while the view
+   * is in use.
+   */
+  template<class CharT, class Traits = char_traits<CharT>>
+  class basic_string_view
+  {
+  public:
+    using traits_type = Traits;
+    using value_type = CharT;
+    using pointer = const CharT*;
+    using const_pointer = const CharT*;
+    using reference = const CharT&;
+    using const_reference = const CharT&;
+    using const_iterator = const CharT*;
+    using iterator = const_iterator;
+    using const_reverse_iterator = cu_stl::reverse_iterator<const_iterator>;
+    using reverse_iterator = const_reverse_iterator;
+    using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+
+    static constexpr size_type npos = static_cast<size_type>(-1);
+
+    __host__ __device__ constexpr basic_string_view() noexcept {}
+
+    __host__ __device__ constexpr basic_string_view(const CharT* string) noexcept
+        : data_(string), size_(Traits::length(string))
+    {
+    }
+
+    __host__ __device__ constexpr basic_string_view(const CharT* string,
+                                                    size_type count) noexcept
+        : data_(string), size_(count)
+    {
+    }
+
+    __host__ __device__ basic_string_view(
+        const basic_string<CharT, Traits>& string) noexcept
+        : data_(string.data()), size_(string.size())
+    {
+    }
+
+    __host__ __device__ constexpr const_iterator begin() const noexcept
+    {
+      return data_;
+    }
+
+    __host__ __device__ constexpr const_iterator end() const noexcept
+    {
+      return data_ + size_;
+    }
+
+    __host__ __device__ constexpr const_iterator cbegin() const noexcept
+    {
+      return begin();
+    }
+
+    __host__ __device__ constexpr const_iterator cend() const noexcept
+    {
+      return end();
+    }
+
+    __host__ __device__ constexpr const_reverse_iterator rbegin() const noexcept
+    {
+      return const_reverse_iterator(end());
+    }
+
+    __host__ __device__ constexpr const_reverse_iterator rend() const noexcept
+    {
+      return const_reverse_iterator(begin());
+    }
+
+    __host__ __device__ constexpr const_reverse_iterator crbegin() const noexcept
+    {
+      return rbegin();
+    }
+
+    __host__ __device__ constexpr const_reverse_iterator crend() const noexcept
+    {
+      return rend();
+    }
+
+    __host__ __device__ constexpr size_type size() const noexcept
+    {
+      return size_;
+    }
+
+    __host__ __device__ constexpr size_type length() const noexcept
+    {
+      return size_;
+    }
+
+    __host__ __device__ constexpr bool empty() const noexcept
+    {
+      return size_ == 0;
+    }
+
+    __host__ __device__ constexpr size_type max_size() const noexcept
+    {
+      return static_cast<size_type>(-1) / sizeof(CharT);
+    }
+
+    __host__ __device__ constexpr const_pointer data() const noexcept
+    {
+      return data_;
+    }
+
+    __host__ __device__ constexpr const_reference operator[](
+        size_type index) const noexcept
+    {
+      return data_[index];
+    }
+
+    __host__ __device__ const_reference at(size_type index) const
+    {
+      if(index >= size_)
+        detail::fail_out_of_range("cu_stl::string_view::at: index out of range");
+      return data_[index];
+    }
+
+    __host__ __device__ constexpr const_reference front() const noexcept
+    {
+      return data_[0];
+    }
+
+    __host__ __device__ constexpr const_reference back() const noexcept
+    {
+      return data_[size_ - 1];
+    }
+
+    __host__ __device__ constexpr void remove_prefix(size_type count) noexcept
+    {
+      data_ += count;
+      size_ -= count;
+    }
+
+    __host__ __device__ constexpr void remove_suffix(size_type count) noexcept
+    {
+      size_ -= count;
+    }
+
+    __host__ __device__ constexpr void swap(basic_string_view& other) noexcept
+    {
+      const CharT* data = data_;
+      data_ = other.data_;
+      other.data_ = data;
+      const size_type size = size_;
+      size_ = other.size_;
+      other.size_ = size;
+    }
+
+    __host__ __device__ basic_string_view substr(
+        size_type position = 0, size_type count = npos) const
+    {
+      if(position > size_)
+        detail::fail_out_of_range(
+            "cu_stl::string_view::substr: position out of range");
+      const size_type available = size_ - position;
+      const size_type length = count < available ? count : available;
+      return basic_string_view(data_ + position, length);
+    }
+
+    __host__ __device__ constexpr int compare(
+        basic_string_view other) const noexcept
+    {
+      const size_type common = size_ < other.size_ ? size_ : other.size_;
+      const int result = Traits::compare(data_, other.data_, common);
+      if(result != 0)
+        return result;
+      if(size_ < other.size_)
+        return -1;
+      if(size_ > other.size_)
+        return 1;
+      return 0;
+    }
+
+    __host__ __device__ constexpr bool starts_with(
+        basic_string_view prefix) const noexcept
+    {
+      if(prefix.size_ > size_)
+        return false;
+      return Traits::compare(data_, prefix.data_, prefix.size_) == 0;
+    }
+
+    __host__ __device__ constexpr bool ends_with(
+        basic_string_view suffix) const noexcept
+    {
+      if(suffix.size_ > size_)
+        return false;
+      return Traits::compare(data_ + size_ - suffix.size_, suffix.data_,
+                             suffix.size_) == 0;
+    }
+
+    __host__ __device__ constexpr size_type find(
+        basic_string_view value, size_type position = 0) const noexcept
+    {
+      if(value.size_ == 0)
+        return position <= size_ ? position : npos;
+      if(position > size_ || value.size_ > size_ - position)
+        return npos;
+      for(size_type index = position; index + value.size_ <= size_; ++index)
+      {
+        if(Traits::compare(data_ + index, value.data_, value.size_) == 0)
+          return index;
+      }
+      return npos;
+    }
+
+    __host__ __device__ constexpr size_type find(CharT character,
+                                                  size_type position = 0) const
+        noexcept
+    {
+      for(size_type index = position; index < size_; ++index)
+        if(Traits::eq(data_[index], character))
+          return index;
+      return npos;
+    }
+
+    __host__ __device__ constexpr size_type rfind(
+        basic_string_view value, size_type position = npos) const noexcept
+    {
+      if(value.size_ == 0)
+        return position < size_ ? position : size_;
+      if(value.size_ > size_)
+        return npos;
+      size_type index =
+          position < size_ ? position : size_ - 1;
+      if(value.size_ > size_ - index)
+        index = size_ - value.size_;
+      while(true)
+      {
+        if(Traits::compare(data_ + index, value.data_, value.size_) == 0)
+          return index;
+        if(index == 0)
+          return npos;
+        --index;
+      }
+    }
+
+  private:
+    const CharT* data_ = nullptr;
+    size_type size_ = 0;
+  };
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator==(
+      basic_string_view<CharT, Traits> lhs,
+      basic_string_view<CharT, Traits> rhs) noexcept
+  {
+    return lhs.size() == rhs.size() && lhs.compare(rhs) == 0;
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator!=(
+      basic_string_view<CharT, Traits> lhs,
+      basic_string_view<CharT, Traits> rhs) noexcept
+  {
+    return !(lhs == rhs);
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator<(
+      basic_string_view<CharT, Traits> lhs,
+      basic_string_view<CharT, Traits> rhs) noexcept
+  {
+    return lhs.compare(rhs) < 0;
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator>(
+      basic_string_view<CharT, Traits> lhs,
+      basic_string_view<CharT, Traits> rhs) noexcept
+  {
+    return rhs < lhs;
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator<=(
+      basic_string_view<CharT, Traits> lhs,
+      basic_string_view<CharT, Traits> rhs) noexcept
+  {
+    return !(rhs < lhs);
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator>=(
+      basic_string_view<CharT, Traits> lhs,
+      basic_string_view<CharT, Traits> rhs) noexcept
+  {
+    return !(lhs < rhs);
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator==(
+      basic_string_view<CharT, Traits> lhs, const CharT* rhs) noexcept
+  {
+    return lhs == basic_string_view<CharT, Traits>(rhs);
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator==(
+      const CharT* lhs, basic_string_view<CharT, Traits> rhs) noexcept
+  {
+    return basic_string_view<CharT, Traits>(lhs) == rhs;
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator!=(
+      basic_string_view<CharT, Traits> lhs, const CharT* rhs) noexcept
+  {
+    return !(lhs == rhs);
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator!=(
+      const CharT* lhs, basic_string_view<CharT, Traits> rhs) noexcept
+  {
+    return !(lhs == rhs);
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator<(
+      basic_string_view<CharT, Traits> lhs, const CharT* rhs) noexcept
+  {
+    return lhs < basic_string_view<CharT, Traits>(rhs);
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator<(
+      const CharT* lhs, basic_string_view<CharT, Traits> rhs) noexcept
+  {
+    return basic_string_view<CharT, Traits>(lhs) < rhs;
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator>(
+      basic_string_view<CharT, Traits> lhs, const CharT* rhs) noexcept
+  {
+    return rhs < lhs;
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator>(
+      const CharT* lhs, basic_string_view<CharT, Traits> rhs) noexcept
+  {
+    return rhs < lhs;
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator<=(
+      basic_string_view<CharT, Traits> lhs, const CharT* rhs) noexcept
+  {
+    return !(rhs < lhs);
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator<=(
+      const CharT* lhs, basic_string_view<CharT, Traits> rhs) noexcept
+  {
+    return !(rhs < lhs);
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator>=(
+      basic_string_view<CharT, Traits> lhs, const CharT* rhs) noexcept
+  {
+    return !(lhs < rhs);
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ constexpr bool operator>=(
+      const CharT* lhs, basic_string_view<CharT, Traits> rhs) noexcept
+  {
+    return !(lhs < rhs);
+  }
+
+  template<class CharT, class Traits>
+  struct hash<basic_string_view<CharT, Traits>>
+  {
+    __host__ __device__ std::size_t operator()(
+        basic_string_view<CharT, Traits> value) const noexcept
+    {
+      std::uint64_t result = 14695981039346656037ULL;
+      for(std::size_t index = 0; index < value.size(); ++index)
+      {
+        result ^= static_cast<std::uint64_t>(value[index]);
+        result *= 1099511628211ULL;
+      }
+      return static_cast<std::size_t>(detail::hash_mix(result));
+    }
+  };
+
+  using string_view = basic_string_view<char>;
+  using wstring_view = basic_string_view<wchar_t>;
+  using u16string_view = basic_string_view<char16_t>;
+  using u32string_view = basic_string_view<char32_t>;
+  using u8string_view = basic_string_view<char8_t>;
+} // namespace cu_stl

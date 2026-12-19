@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/config.hpp"
+#include "detail/synchronization.hpp"
+#include "detail/utility.hpp"
+#include "functional"
+#include "vector"
+
+#include <cstddef>
+#include <type_traits>
+
+namespace cu_stl
+{
+  /**
+   * Binary heap adaptor, defaulting to the managed cu_stl::vector as storage.
+   * A priority_queue has its own lock because push/pop perform several element
+   * operations that must be serialized as one logical operation.
+   */
+  template<class T, class Container = vector<T>, class Compare = less<T>>
+  class priority_queue : public cu_managed::Object
+  {
+  private:
+    struct state_type
+    {
+      Container container;
+      Compare compare;
+    };
+
+    __host__ __device__ static state_type copy_state(const priority_queue& other)
+    {
+      detail::system_lock_guard guard(other.mutex_);
+      return state_type{other.container_, other.compare_};
+    }
+
+    __host__ __device__ static state_type move_state(priority_queue& other)
+    {
+      detail::system_lock_guard guard(other.mutex_);
+      return state_type{detail::move(other.container_),
+                        detail::move(other.compare_)};
+    }
+
+    __host__ __device__ explicit priority_queue(state_type&& state)
+        : Object(),
+          mutex_(),
+          container_(detail::move(state.container)),
+          compare_(detail::move(state.compare))
+    {
+    }
+
+  public:
+    using container_type = Container;
+    using value_compare = Compare;
+    using value_type = typename Container::value_type;
+    using reference = typename Container::reference;
+    using const_reference = typename Container::const_reference;
+    using size_type = typename Container::size_type;
+    using difference_type = typename Container::difference_type;
+
+    __host__ __device__ priority_queue()
+        : Object(), mutex_(), container_(), compare_()
+    {
+    }
+
+    __host__ __device__ explicit priority_queue(const Compare& compare)
+        : Object(), mutex_(), container_(), compare_(compare)
+    {
+    }
+
+    __host__ __device__ priority_queue(const Compare& compare,
+                                       const Container& container)
+        : Object(), mutex_(), container_(container), compare_(compare)
+    {
+      make_heap_unlocked();
+    }
+
+    __host__ __device__ priority_queue(const Compare& compare,
+                                       Container&& container)
+        : Object(),
+          mutex_(),
+          container_(detail::move(container)),
+          compare_(compare)
+    {
+      make_heap_unlocked();
+    }
+
+    __host__ __device__ priority_queue(const priority_queue& other)
+        : priority_queue(copy_state(other))
+    {
+    }
+
+    __host__ __device__ priority_queue(priority_queue&& other) noexcept(
+        std::is_nothrow_move_constructible<Container>::value &&
+        std::is_nothrow_move_constructible<Compare>::value)
+        : priority_queue(move_state(other))
+    {
+    }
+
+    __host__ __device__ ~priority_queue() {}
+
+    __host__ __device__ priority_queue& operator=(const priority_queue& other)
+    {
+      if(this != &other)
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        container_ = other.container_;
+        compare_ = other.compare_;
+      }
+      return *this;
+    }
+
+    __host__ __device__ priority_queue& operator=(
+        priority_queue&& other) noexcept(
+        std::is_nothrow_move_assignable<Container>::value &&
+        std::is_nothrow_move_assignable<Compare>::value)
+    {
+      if(this != &other)
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        container_ = detail::move(other.container_);
+        compare_ = detail::move(other.compare_);
+      }
+      return *this;
+    }
+
+    __host__ __device__ void swap(priority_queue& other) noexcept(
+        noexcept(container_.swap(other.container_)) &&
+        std::is_nothrow_swappable<Compare>::value)
+    {
+      if(this != &other)
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        container_.swap(other.container_);
+        detail::swap(compare_, other.compare_);
+      }
+    }
+
+    __host__ __device__ bool empty() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return container_.empty();
+    }
+
+    __host__ __device__ size_type size() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return container_.size();
+    }
+
+    __host__ __device__ const_reference top() const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return container_.front();
+    }
+
+    __host__ __device__ void push(const value_type& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      container_.push_back(value);
+      sift_up_unlocked(container_.size() - 1);
+    }
+
+    __host__ __device__ void push(value_type&& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      container_.push_back(detail::move(value));
+      sift_up_unlocked(container_.size() - 1);
+    }
+
+    template<class... Args>
+    __host__ __device__ void emplace(Args&&... args)
+    {
+      detail::system_lock_guard guard(mutex_);
+      container_.emplace_back(detail::forward<Args>(args)...);
+      sift_up_unlocked(container_.size() - 1);
+    }
+
+    __host__ __device__ void pop()
+    {
+      detail::system_lock_guard guard(mutex_);
+      if(container_.size() > 1)
+      {
+        detail::swap(container_.front(), container_.back());
+        container_.pop_back();
+        sift_down_unlocked(0);
+      }
+      else
+      {
+        container_.pop_back();
+      }
+    }
+
+  private:
+    __host__ __device__ void make_heap_unlocked()
+    {
+      const size_type count = container_.size();
+      for(size_type index = count / 2; index > 0; --index)
+        sift_down_unlocked(index - 1);
+    }
+
+    __host__ __device__ void sift_up_unlocked(size_type index)
+    {
+      while(index > 0)
+      {
+        const size_type parent = (index - 1) / 2;
+        if(!compare_(container_[parent], container_[index]))
+          break;
+        detail::swap(container_[parent], container_[index]);
+        index = parent;
+      }
+    }
+
+    __host__ __device__ void sift_down_unlocked(size_type index)
+    {
+      const size_type count = container_.size();
+      for(;;)
+      {
+        const size_type left = index * 2 + 1;
+        if(left >= count)
+          break;
+        size_type best = left;
+        const size_type right = left + 1;
+        if(right < count && compare_(container_[best], container_[right]))
+          best = right;
+        if(!compare_(container_[index], container_[best]))
+          break;
+        detail::swap(container_[index], container_[best]);
+        index = best;
+      }
+    }
+
+    mutable detail::system_mutex mutex_;
+    Container container_;
+    Compare compare_;
+  };
+} // namespace cu_stl

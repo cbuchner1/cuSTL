@@ -1,0 +1,424 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/config.hpp"
+#include "detail/errors.hpp"
+#include "detail/synchronization.hpp"
+#include "detail/utility.hpp"
+
+#include <cstddef>
+#include <cstdint>
+
+namespace cu_stl
+{
+  /**
+   * Fixed-capacity bit container. The bit word lives in the managed object; no
+   * allocation is performed after construction.
+   */
+  template<std::size_t N>
+  class bitset : public cu_managed::Object
+  {
+  public:
+    using size_type = std::size_t;
+
+  private:
+    static constexpr size_type word_bits = 64;
+    static constexpr size_type word_count = (N + word_bits - 1) / word_bits;
+
+    static constexpr std::uint64_t final_mask() noexcept
+    {
+      if(N == 0)
+        return 0;
+      if(N % word_bits == 0)
+        return ~std::uint64_t(0);
+      return (std::uint64_t(1) << (N % word_bits)) - 1;
+    }
+
+  public:
+    class reference
+    {
+    public:
+      __host__ __device__ reference() noexcept {}
+
+      __host__ __device__ reference& operator=(bool value)
+      {
+        owner_->set(index_, value);
+        return *this;
+      }
+
+      __host__ __device__ reference& operator=(const reference& other)
+      {
+        return *this = static_cast<bool>(other);
+      }
+
+      __host__ __device__ operator bool() const
+      {
+        return owner_->test(index_);
+      }
+
+      __host__ __device__ bool operator~() const
+      {
+        return !static_cast<bool>(*this);
+      }
+
+      __host__ __device__ reference& flip()
+      {
+        owner_->flip(index_);
+        return *this;
+      }
+
+    private:
+      friend class bitset;
+
+      __host__ __device__ reference(bitset* owner, size_type index) noexcept
+          : owner_(owner), index_(index)
+      {
+      }
+
+      bitset* owner_ = nullptr;
+      size_type index_ = 0;
+    };
+
+    __host__ __device__ bitset() noexcept
+    {
+      for(size_type index = 0; index < words(); ++index)
+        words_[index] = 0;
+    }
+
+    __host__ __device__ explicit bitset(unsigned long long value) noexcept
+    {
+      for(size_type index = 0; index < words(); ++index)
+        words_[index] = 0;
+      const size_type limit = N < 64 ? N : 64;
+      for(size_type index = 0; index < limit; ++index)
+      {
+        if((value & (1ULL << index)) != 0)
+          words_[index / word_bits] |=
+              std::uint64_t(1) << (index % word_bits);
+      }
+    }
+
+    __host__ __device__ bitset(const bitset& other)
+        : Object(), mutex_()
+    {
+      detail::system_lock_guard guard(other.mutex_);
+      for(size_type index = 0; index < words(); ++index)
+        words_[index] = other.words_[index];
+    }
+
+    __host__ __device__ bitset(bitset&& other)
+        : Object(), mutex_()
+    {
+      detail::system_lock_guard guard(other.mutex_);
+      for(size_type index = 0; index < words(); ++index)
+        words_[index] = other.words_[index];
+    }
+
+    __host__ __device__ ~bitset() {}
+
+    __host__ __device__ bitset& operator=(const bitset& other)
+    {
+      if(this != &other)
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        for(size_type index = 0; index < words(); ++index)
+          words_[index] = other.words_[index];
+      }
+      return *this;
+    }
+
+    __host__ __device__ bitset& operator=(bitset&& other)
+    {
+      return operator=(static_cast<const bitset&>(other));
+    }
+
+    __host__ __device__ void swap(bitset& other) noexcept
+    {
+      if(this != &other)
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        for(size_type index = 0; index < words(); ++index)
+          detail::swap(words_[index], other.words_[index]);
+      }
+    }
+
+    __host__ __device__ bool operator[](size_type position) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      validate(position);
+      return bit_unlocked(position);
+    }
+
+    __host__ __device__ reference operator[](size_type position)
+    {
+      detail::system_lock_guard guard(mutex_);
+      validate(position);
+      return reference(this, position);
+    }
+
+    __host__ __device__ bool test(size_type position) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      validate(position);
+      return bit_unlocked(position);
+    }
+
+    __host__ __device__ bitset& set(size_type position, bool value = true)
+    {
+      detail::system_lock_guard guard(mutex_);
+      validate(position);
+      set_bit_unlocked(position, value);
+      return *this;
+    }
+
+    __host__ __device__ bitset& set() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      for(size_type index = 0; index < words(); ++index)
+        words_[index] = ~std::uint64_t(0);
+      words_[words() - 1] &= final_mask();
+      return *this;
+    }
+
+    __host__ __device__ bitset& reset(size_type position)
+    {
+      detail::system_lock_guard guard(mutex_);
+      validate(position);
+      set_bit_unlocked(position, false);
+      return *this;
+    }
+
+    __host__ __device__ bitset& reset() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      for(size_type index = 0; index < words(); ++index)
+        words_[index] = 0;
+      return *this;
+    }
+
+    __host__ __device__ bitset& flip(size_type position)
+    {
+      detail::system_lock_guard guard(mutex_);
+      validate(position);
+      set_bit_unlocked(position, !bit_unlocked(position));
+      return *this;
+    }
+
+    __host__ __device__ bitset& flip() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      for(size_type index = 0; index < words(); ++index)
+        words_[index] = ~words_[index];
+      words_[words() - 1] &= final_mask();
+      return *this;
+    }
+
+    __host__ __device__ size_type count() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return count_unlocked();
+    }
+
+    __host__ __device__ bool any() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return any_unlocked();
+    }
+
+    __host__ __device__ bool none() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return !any_unlocked();
+    }
+
+    __host__ __device__ bool all() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return count_unlocked() == N;
+    }
+
+    __host__ __device__ constexpr size_type size() const noexcept
+    {
+      return N;
+    }
+
+    __host__ __device__ bitset& operator&=(const bitset& other)
+    {
+      detail::dual_system_lock guard(mutex_, other.mutex_);
+      for(size_type index = 0; index < words(); ++index)
+        words_[index] &= other.words_[index];
+      return *this;
+    }
+
+    __host__ __device__ bitset& operator|=(const bitset& other)
+    {
+      detail::dual_system_lock guard(mutex_, other.mutex_);
+      for(size_type index = 0; index < words(); ++index)
+        words_[index] |= other.words_[index];
+      return *this;
+    }
+
+    __host__ __device__ bitset& operator^=(const bitset& other)
+    {
+      detail::dual_system_lock guard(mutex_, other.mutex_);
+      for(size_type index = 0; index < words(); ++index)
+        words_[index] ^= other.words_[index];
+      return *this;
+    }
+
+    __host__ __device__ bitset& operator<<=(size_type position)
+    {
+      detail::system_lock_guard guard(mutex_);
+      if(position >= N)
+      {
+        for(size_type index = 0; index < words(); ++index)
+          words_[index] = 0;
+        return *this;
+      }
+      for(size_type index = N; index-- > position;)
+        set_bit_unlocked(index, bit_unlocked(index - position));
+      for(size_type index = 0; index < position; ++index)
+        set_bit_unlocked(index, false);
+      return *this;
+    }
+
+    __host__ __device__ bitset& operator>>=(size_type position)
+    {
+      detail::system_lock_guard guard(mutex_);
+      if(position >= N)
+      {
+        for(size_type index = 0; index < words(); ++index)
+          words_[index] = 0;
+        return *this;
+      }
+      for(size_type index = 0; index < N - position; ++index)
+        set_bit_unlocked(index, bit_unlocked(index + position));
+      for(size_type index = N - position; index < N; ++index)
+        set_bit_unlocked(index, false);
+      return *this;
+    }
+
+    __host__ __device__ bitset operator~() const
+    {
+      bitset result(*this);
+      result.flip();
+      return result;
+    }
+
+    __host__ __device__ friend bitset operator&(const bitset& lhs,
+                                                const bitset& rhs)
+    {
+      bitset result(lhs);
+      result &= rhs;
+      return result;
+    }
+
+    __host__ __device__ friend bitset operator|(const bitset& lhs,
+                                                const bitset& rhs)
+    {
+      bitset result(lhs);
+      result |= rhs;
+      return result;
+    }
+
+    __host__ __device__ friend bitset operator^(const bitset& lhs,
+                                                const bitset& rhs)
+    {
+      bitset result(lhs);
+      result ^= rhs;
+      return result;
+    }
+
+    __host__ __device__ friend bitset operator<<(const bitset& value,
+                                                 size_type position)
+    {
+      bitset result(value);
+      result <<= position;
+      return result;
+    }
+
+    __host__ __device__ friend bitset operator>>(const bitset& value,
+                                                 size_type position)
+    {
+      bitset result(value);
+      result >>= position;
+      return result;
+    }
+
+    __host__ __device__ friend bool operator==(const bitset& lhs,
+                                               const bitset& rhs)
+    {
+      detail::dual_system_lock guard(lhs.mutex_, rhs.mutex_);
+      for(size_type index = 0; index < lhs.words(); ++index)
+      {
+        if(lhs.words_[index] != rhs.words_[index])
+          return false;
+      }
+      return true;
+    }
+
+    __host__ __device__ friend bool operator!=(const bitset& lhs,
+                                               const bitset& rhs)
+    {
+      return !(lhs == rhs);
+    }
+
+  private:
+    static constexpr size_type words() noexcept
+    {
+      return word_count == 0 ? 1 : word_count;
+    }
+
+    __host__ __device__ void validate(size_type position) const
+    {
+      if(position >= N)
+        detail::fail_out_of_range("cu_stl::bitset index out of range");
+    }
+
+    __host__ __device__ bool bit_unlocked(size_type position) const noexcept
+    {
+      return (words_[position / word_bits] &
+              (std::uint64_t(1) << (position % word_bits))) != 0;
+    }
+
+    __host__ __device__ void set_bit_unlocked(size_type position,
+                                              bool value) noexcept
+    {
+      const std::uint64_t mask =
+          std::uint64_t(1) << (position % word_bits);
+      if(value)
+        words_[position / word_bits] |= mask;
+      else
+        words_[position / word_bits] &= ~mask;
+    }
+
+    __host__ __device__ size_type count_unlocked() const noexcept
+    {
+      size_type result = 0;
+      for(size_type word = 0; word < words(); ++word)
+      {
+        std::uint64_t value = words_[word];
+        while(value != 0)
+        {
+          value &= value - 1;
+          ++result;
+        }
+      }
+      return result;
+    }
+
+    __host__ __device__ bool any_unlocked() const noexcept
+    {
+      for(size_type index = 0; index < words(); ++index)
+        if(words_[index] != 0)
+          return true;
+      return false;
+    }
+
+    mutable detail::system_mutex mutex_;
+    std::uint64_t words_[words()];
+  };
+} // namespace cu_stl

@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/config.hpp"
+#include "detail/utility.hpp"
+#include "deque"
+
+#include <cstddef>
+#include <type_traits>
+
+namespace cu_stl
+{
+  /**
+   * FIFO adaptor over a cuSTL container. The container owns the lock; every
+   * adaptor operation maps to one container operation.
+   */
+  template<class T, class Container = deque<T>>
+  class queue : public cu_managed::Object
+  {
+  public:
+    using container_type = Container;
+    using value_type = typename Container::value_type;
+    using size_type = typename Container::size_type;
+    using reference = typename Container::reference;
+    using const_reference = typename Container::const_reference;
+
+    __host__ __device__ queue() : Object(), c_() {}
+
+    __host__ __device__ explicit queue(const Container& container)
+        : Object(), c_(container)
+    {
+    }
+
+    __host__ __device__ explicit queue(Container&& container)
+        : Object(), c_(detail::move(container))
+    {
+    }
+
+    __host__ __device__ queue(const queue& other) : Object(), c_(other.c_) {}
+
+    __host__ __device__ queue(queue&& other) noexcept(
+        std::is_nothrow_move_constructible<Container>::value)
+        : Object(), c_(detail::move(other.c_))
+    {
+    }
+
+    __host__ __device__ ~queue() {}
+
+    __host__ __device__ queue& operator=(const queue& other)
+    {
+      c_ = other.c_;
+      return *this;
+    }
+
+    __host__ __device__ queue& operator=(queue&& other) noexcept(
+        std::is_nothrow_move_assignable<Container>::value)
+    {
+      c_ = detail::move(other.c_);
+      return *this;
+    }
+
+    __host__ __device__ void swap(queue& other) noexcept(
+        noexcept(c_.swap(other.c_)))
+    {
+      c_.swap(other.c_);
+    }
+
+    __host__ __device__ bool empty() const noexcept
+    {
+      return c_.empty();
+    }
+
+    __host__ __device__ size_type size() const noexcept
+    {
+      return c_.size();
+    }
+
+    __host__ __device__ reference front() noexcept
+    {
+      return c_.front();
+    }
+
+    __host__ __device__ const_reference front() const noexcept
+    {
+      return c_.front();
+    }
+
+    __host__ __device__ reference back() noexcept
+    {
+      return c_.back();
+    }
+
+    __host__ __device__ const_reference back() const noexcept
+    {
+      return c_.back();
+    }
+
+    __host__ __device__ void push(const value_type& value)
+    {
+      c_.push_back(value);
+    }
+
+    __host__ __device__ void push(value_type&& value)
+    {
+      c_.push_back(detail::move(value));
+    }
+
+    template<class... Args>
+    __host__ __device__ reference emplace(Args&&... args)
+    {
+      return c_.emplace_back(detail::forward<Args>(args)...);
+    }
+
+    __host__ __device__ void pop() noexcept
+    {
+      c_.pop_front();
+    }
+
+  protected:
+    Container c_;
+  };
+} // namespace cu_stl

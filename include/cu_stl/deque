@@ -1,0 +1,946 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/config.hpp"
+#include "detail/errors.hpp"
+#include "detail/synchronization.hpp"
+#include "detail/utility.hpp"
+#include "initializer_list"
+#include <cu_managed/memory>
+#include <cu_stl/iterator>
+
+#include <cstddef>
+#include <iterator>
+#include <type_traits>
+
+namespace cu_stl
+{
+  /**
+   * Double-ended queue backed by one managed ring buffer. This is not a
+   * block-map deque: reallocation moves elements, so references and iterators
+   * are invalidated when growth occurs. End operations are amortized O(1) and
+   * random access is O(1).
+   */
+  template<class T>
+  class deque : public cu_managed::Object
+  {
+  private:
+    using storage_type = cu_managed::managed_raw_array<
+        T, cu_managed::allocation_fallback::host_malloc>;
+
+  public:
+    using value_type = T;
+    using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+    using reference = T&;
+    using const_reference = const T&;
+    using pointer = T*;
+    using const_pointer = const T*;
+
+    static_assert(cu_managed::is_heap_aligned_v<T>,
+                  "cu_stl::deque element alignment exceeds the managed heap "
+                  "alignment configured by cu_managed");
+
+    template<bool IsConst>
+    class basic_iterator
+    {
+    public:
+      using owner_type =
+          typename std::conditional<IsConst, const deque*, deque*>::type;
+      using value_type = T;
+      using pointer = typename std::conditional<IsConst, const T*, T*>::type;
+      using reference = typename std::conditional<IsConst, const T&, T&>::type;
+      using difference_type = std::ptrdiff_t;
+      using iterator_category = std::random_access_iterator_tag;
+
+      __host__ __device__ basic_iterator() noexcept {}
+
+      template<bool OtherConst,
+               typename std::enable_if<
+                   IsConst && !OtherConst, int>::type = 0>
+      __host__ __device__ basic_iterator(
+          const basic_iterator<OtherConst>& other) noexcept
+          : owner_(other.owner_), index_(other.index_)
+      {
+      }
+
+      __host__ __device__ reference operator*() const
+      {
+        return owner_->element_unlocked(static_cast<size_type>(index_));
+      }
+
+      __host__ __device__ pointer operator->() const
+      {
+        return &operator*();
+      }
+
+      __host__ __device__ reference operator[](difference_type count) const
+      {
+        return *(*this + count);
+      }
+
+      __host__ __device__ basic_iterator& operator++() noexcept
+      {
+        ++index_;
+        return *this;
+      }
+
+      __host__ __device__ basic_iterator operator++(int) noexcept
+      {
+        basic_iterator copy(*this);
+        ++index_;
+        return copy;
+      }
+
+      __host__ __device__ basic_iterator& operator--() noexcept
+      {
+        --index_;
+        return *this;
+      }
+
+      __host__ __device__ basic_iterator operator--(int) noexcept
+      {
+        basic_iterator copy(*this);
+        --index_;
+        return copy;
+      }
+
+      __host__ __device__ basic_iterator& operator+=(
+          difference_type count) noexcept
+      {
+        index_ += count;
+        return *this;
+      }
+
+      __host__ __device__ basic_iterator& operator-=(
+          difference_type count) noexcept
+      {
+        index_ -= count;
+        return *this;
+      }
+
+      __host__ __device__ basic_iterator operator+(
+          difference_type count) const noexcept
+      {
+        return basic_iterator(owner_, index_ + count);
+      }
+
+      __host__ __device__ basic_iterator operator-(
+          difference_type count) const noexcept
+      {
+        return basic_iterator(owner_, index_ - count);
+      }
+
+      __host__ __device__ difference_type operator-(
+          const basic_iterator& other) const noexcept
+      {
+        return index_ - other.index_;
+      }
+
+      template<bool OtherConst>
+      __host__ __device__ bool operator==(
+          const basic_iterator<OtherConst>& other) const noexcept
+      {
+        return owner_ == other.owner_ && index_ == other.index_;
+      }
+
+      template<bool OtherConst>
+      __host__ __device__ bool operator!=(
+          const basic_iterator<OtherConst>& other) const noexcept
+      {
+        return !(*this == other);
+      }
+
+      template<bool OtherConst>
+      __host__ __device__ bool operator<(
+          const basic_iterator<OtherConst>& other) const noexcept
+      {
+        return index_ < other.index_;
+      }
+
+      template<bool OtherConst>
+      __host__ __device__ bool operator<=(
+          const basic_iterator<OtherConst>& other) const noexcept
+      {
+        return index_ <= other.index_;
+      }
+
+      template<bool OtherConst>
+      __host__ __device__ bool operator>(
+          const basic_iterator<OtherConst>& other) const noexcept
+      {
+        return index_ > other.index_;
+      }
+
+      template<bool OtherConst>
+      __host__ __device__ bool operator>=(
+          const basic_iterator<OtherConst>& other) const noexcept
+      {
+        return index_ >= other.index_;
+      }
+
+      __host__ __device__ friend basic_iterator operator+(
+          difference_type count, const basic_iterator& iterator) noexcept
+      {
+        return iterator + count;
+      }
+
+    private:
+      __host__ __device__ basic_iterator(owner_type owner,
+                                         difference_type index) noexcept
+          : owner_(owner), index_(index)
+      {
+      }
+
+      template<bool>
+      friend class basic_iterator;
+      friend class deque;
+
+      owner_type owner_ = nullptr;
+      difference_type index_ = 0;
+    };
+
+    using iterator = basic_iterator<false>;
+    using const_iterator = basic_iterator<true>;
+    using reverse_iterator = cu_stl::reverse_iterator<iterator>;
+    using const_reverse_iterator = cu_stl::reverse_iterator<const_iterator>;
+
+  private:
+    __host__ __device__ size_type physical_index_unlocked(
+        size_type index) const noexcept
+    {
+      return (head_ + index) % capacity_;
+    }
+
+    __host__ __device__ T& element_unlocked(size_type index) noexcept
+    {
+      return data_[physical_index_unlocked(index)];
+    }
+
+    __host__ __device__ const T& element_unlocked(size_type index) const noexcept
+    {
+      return data_[physical_index_unlocked(index)];
+    }
+
+    __host__ __device__ static size_type maximum_capacity() noexcept
+    {
+      return static_cast<size_type>(-1) / sizeof(T);
+    }
+
+    __host__ __device__ void check_capacity(size_type count) const
+    {
+      if(count > maximum_capacity())
+        detail::fail_length_error("cu_stl::deque capacity exceeds max_size");
+    }
+
+    __host__ __device__ storage_type allocate_storage(size_type count)
+    {
+      check_capacity(count);
+      return storage_type(count);
+    }
+
+    __host__ __device__ size_type growth_capacity(size_type required) const
+    {
+      check_capacity(required);
+      size_type result = capacity_ == 0 ? 1 : capacity_;
+      while(result < required)
+      {
+        if(result > maximum_capacity() / 2)
+        {
+          result = required;
+          break;
+        }
+        result *= 2;
+      }
+      if(result < required)
+        result = required;
+      return result;
+    }
+
+    __host__ __device__ void destroy_elements_unlocked() noexcept
+    {
+      for(size_type index = 0; index < size_; ++index)
+        cu_managed::destroy_at(data_ + physical_index_unlocked(index));
+    }
+
+    __host__ __device__ void release_storage_unlocked() noexcept
+    {
+      if(data_ != nullptr)
+        destroy_elements_unlocked();
+      storage_.reset();
+      data_ = nullptr;
+      capacity_ = 0;
+      head_ = 0;
+      size_ = 0;
+    }
+
+    __host__ __device__ void swap_content_unlocked(deque& other) noexcept
+    {
+      storage_.swap(other.storage_);
+      detail::swap(data_, other.data_);
+      detail::swap(capacity_, other.capacity_);
+      detail::swap(head_, other.head_);
+      detail::swap(size_, other.size_);
+    }
+
+    __host__ __device__ void reallocate_unlocked(size_type new_capacity)
+    {
+      if(new_capacity <= capacity_)
+        return;
+      check_capacity(new_capacity);
+
+      auto new_storage = allocate_storage(new_capacity);
+      T* new_data = new_storage.data();
+      size_type constructed = 0;
+#if defined(__CUDA_ARCH__)
+      for(; constructed < size_; ++constructed)
+        cu_managed::relocate_construct(new_data + constructed,
+                                   element_unlocked(constructed));
+#else
+      try
+      {
+        for(; constructed < size_; ++constructed)
+          cu_managed::relocate_construct(new_data + constructed,
+                                     element_unlocked(constructed));
+      }
+      catch(...)
+      {
+        cu_managed::destroy_range(new_data, new_data + constructed);
+        throw;
+      }
+#endif
+      destroy_elements_unlocked();
+      storage_ = detail::move(new_storage);
+      data_ = new_data;
+      capacity_ = new_capacity;
+      head_ = 0;
+    }
+
+    __host__ __device__ void copy_from_unlocked(const deque& other)
+    {
+      const size_type count = other.size_;
+      auto new_storage = allocate_storage(count);
+      T* new_data = new_storage.data();
+      size_type constructed = 0;
+#if defined(__CUDA_ARCH__)
+      for(; constructed < count; ++constructed)
+        cu_managed::construct_at(new_data + constructed,
+                             other.element_unlocked(constructed));
+#else
+      try
+      {
+        for(; constructed < count; ++constructed)
+          cu_managed::construct_at(new_data + constructed,
+                               other.element_unlocked(constructed));
+      }
+      catch(...)
+      {
+        cu_managed::destroy_range(new_data, new_data + constructed);
+        throw;
+      }
+#endif
+      destroy_elements_unlocked();
+      storage_ = detail::move(new_storage);
+      data_ = new_data;
+      capacity_ = count;
+      head_ = 0;
+      size_ = count;
+    }
+
+    __host__ __device__ size_type index_of_unlocked(
+        const_iterator position) const
+    {
+      if(position.owner_ != this || position.index_ < 0 ||
+         position.index_ > static_cast<difference_type>(size_))
+        detail::fail_out_of_range(
+            "cu_stl::deque: iterator does not belong to this deque");
+      return static_cast<size_type>(position.index_);
+    }
+
+    template<class... Args>
+    __host__ __device__ iterator insert_at_unlocked(size_type index,
+                                                     Args&&... args)
+    {
+      if(index > size_)
+        detail::fail_out_of_range(
+            "cu_stl::deque::insert: iterator out of range");
+      if(size_ == maximum_capacity())
+        detail::fail_length_error("cu_stl::deque size exceeds max_size");
+
+      size_type new_capacity = capacity_;
+      if(new_capacity < size_ + 1)
+        new_capacity = growth_capacity(size_ + 1);
+
+      auto new_storage = allocate_storage(new_capacity);
+      T* new_data = new_storage.data();
+      bool inserted = false;
+      size_type left_constructed = 0;
+      size_type right_constructed = 0;
+#if defined(__CUDA_ARCH__)
+      cu_managed::construct_at(new_data + index, detail::forward<Args>(args)...);
+      inserted = true;
+      for(size_type i = 0; i < index; ++i, ++left_constructed)
+        cu_managed::relocate_construct(new_data + i, element_unlocked(i));
+      for(size_type i = index; i < size_; ++i, ++right_constructed)
+        cu_managed::relocate_construct(new_data + i + 1, element_unlocked(i));
+#else
+      try
+      {
+        cu_managed::construct_at(new_data + index, detail::forward<Args>(args)...);
+        inserted = true;
+        for(size_type i = 0; i < index; ++i, ++left_constructed)
+          cu_managed::relocate_construct(new_data + i, element_unlocked(i));
+        for(size_type i = index; i < size_; ++i, ++right_constructed)
+          cu_managed::relocate_construct(new_data + i + 1, element_unlocked(i));
+      }
+      catch(...)
+      {
+        if(inserted)
+          cu_managed::destroy_at(new_data + index);
+        cu_managed::destroy_range(new_data, new_data + left_constructed);
+        cu_managed::destroy_range(new_data + index + 1,
+                              new_data + index + 1 + right_constructed);
+        throw;
+      }
+#endif
+      destroy_elements_unlocked();
+      storage_ = detail::move(new_storage);
+      data_ = new_data;
+      capacity_ = new_capacity;
+      head_ = 0;
+      ++size_;
+      return iterator(this, static_cast<difference_type>(index));
+    }
+
+    __host__ __device__ iterator erase_range_unlocked(size_type first,
+                                                      size_type last)
+    {
+      if(first == last)
+        return iterator(this, static_cast<difference_type>(first));
+      if(first > last || last > size_)
+        detail::fail_out_of_range("cu_stl::deque::erase: invalid range");
+
+      auto new_storage = allocate_storage(capacity_);
+      T* new_data = new_storage.data();
+      const size_type new_size = size_ - (last - first);
+      size_type constructed = 0;
+#if defined(__CUDA_ARCH__)
+      for(size_type i = 0; i < first; ++i, ++constructed)
+        cu_managed::relocate_construct(new_data + constructed, element_unlocked(i));
+      for(size_type i = last; i < size_; ++i, ++constructed)
+        cu_managed::relocate_construct(new_data + constructed, element_unlocked(i));
+#else
+      try
+      {
+        for(size_type i = 0; i < first; ++i, ++constructed)
+          cu_managed::relocate_construct(new_data + constructed,
+                                     element_unlocked(i));
+        for(size_type i = last; i < size_; ++i, ++constructed)
+          cu_managed::relocate_construct(new_data + constructed,
+                                     element_unlocked(i));
+      }
+      catch(...)
+      {
+        cu_managed::destroy_range(new_data, new_data + constructed);
+        throw;
+      }
+#endif
+      destroy_elements_unlocked();
+      storage_ = detail::move(new_storage);
+      data_ = new_data;
+      head_ = 0;
+      size_ = new_size;
+      return iterator(this, static_cast<difference_type>(first));
+    }
+
+    template<class... Args>
+    __host__ __device__ reference emplace_back_unlocked(Args&&... args)
+    {
+      if(size_ == capacity_)
+      {
+        insert_at_unlocked(size_, detail::forward<Args>(args)...);
+        return element_unlocked(size_ - 1);
+      }
+      cu_managed::construct_at(data_ + physical_index_unlocked(size_),
+                           detail::forward<Args>(args)...);
+      ++size_;
+      return element_unlocked(size_ - 1);
+    }
+
+    template<class... Args>
+    __host__ __device__ reference emplace_front_unlocked(Args&&... args)
+    {
+      if(size_ == capacity_)
+      {
+        insert_at_unlocked(0, detail::forward<Args>(args)...);
+        return element_unlocked(0);
+      }
+      head_ = head_ == 0 ? capacity_ - 1 : head_ - 1;
+      cu_managed::construct_at(data_ + head_, detail::forward<Args>(args)...);
+      ++size_;
+      return element_unlocked(0);
+    }
+
+  public:
+    __host__ __device__ deque() noexcept {}
+
+    __host__ __device__ explicit deque(size_type count)
+    {
+#if defined(__CUDA_ARCH__)
+      for(size_type index = 0; index < count; ++index)
+        emplace_back_unlocked();
+#else
+      try
+      {
+        for(size_type index = 0; index < count; ++index)
+          emplace_back_unlocked();
+      }
+      catch(...)
+      {
+        release_storage_unlocked();
+        throw;
+      }
+#endif
+    }
+
+    __host__ __device__ deque(size_type count, const T& value)
+    {
+#if defined(__CUDA_ARCH__)
+      for(size_type index = 0; index < count; ++index)
+        emplace_back_unlocked(value);
+#else
+      try
+      {
+        for(size_type index = 0; index < count; ++index)
+          emplace_back_unlocked(value);
+      }
+      catch(...)
+      {
+        release_storage_unlocked();
+        throw;
+      }
+#endif
+    }
+
+    __host__ deque(cu_stl::initializer_list<T> values)
+    {
+#if defined(__CUDA_ARCH__)
+      for(const T& value : values)
+        emplace_back_unlocked(value);
+#else
+      try
+      {
+        for(const T& value : values)
+          emplace_back_unlocked(value);
+      }
+      catch(...)
+      {
+        release_storage_unlocked();
+        throw;
+      }
+#endif
+    }
+
+    __host__ __device__ deque(const deque& other)
+    {
+      detail::system_lock_guard guard(other.mutex_);
+      copy_from_unlocked(other);
+    }
+
+    __host__ __device__ deque(deque&& other) noexcept
+    {
+      detail::system_lock_guard guard(other.mutex_);
+      storage_ = detail::move(other.storage_);
+      data_ = other.data_;
+      capacity_ = other.capacity_;
+      head_ = other.head_;
+      size_ = other.size_;
+      other.data_ = nullptr;
+      other.capacity_ = 0;
+      other.head_ = 0;
+      other.size_ = 0;
+    }
+
+    __host__ __device__ ~deque()
+    {
+      release_storage_unlocked();
+    }
+
+    __host__ __device__ deque& operator=(const deque& other)
+    {
+      if(this != &other)
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        deque replacement;
+        replacement.copy_from_unlocked(other);
+        swap_content_unlocked(replacement);
+      }
+      return *this;
+    }
+
+    __host__ __device__ deque& operator=(deque&& other) noexcept
+    {
+      if(this != &other)
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        release_storage_unlocked();
+        storage_ = detail::move(other.storage_);
+        data_ = other.data_;
+        capacity_ = other.capacity_;
+        head_ = other.head_;
+        size_ = other.size_;
+        other.data_ = nullptr;
+        other.capacity_ = 0;
+        other.head_ = 0;
+        other.size_ = 0;
+      }
+      return *this;
+    }
+
+    __host__ deque& operator=(cu_stl::initializer_list<T> values)
+    {
+      detail::system_lock_guard guard(mutex_);
+      deque replacement(values);
+      swap_content_unlocked(replacement);
+      return *this;
+    }
+
+    __host__ __device__ void swap(deque& other) noexcept
+    {
+      if(this != &other)
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        swap_content_unlocked(other);
+      }
+    }
+
+    __host__ __device__ size_type size() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return size_;
+    }
+
+    __host__ __device__ bool empty() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return size_ == 0;
+    }
+
+    __host__ __device__ size_type max_size() const noexcept
+    {
+      return maximum_capacity();
+    }
+
+    __host__ __device__ reference operator[](size_type index) noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return element_unlocked(index);
+    }
+
+    __host__ __device__ const_reference operator[](
+        size_type index) const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return element_unlocked(index);
+    }
+
+    __host__ __device__ reference at(size_type index)
+    {
+      detail::system_lock_guard guard(mutex_);
+      if(index >= size_)
+        detail::fail_out_of_range("cu_stl::deque::at: index out of range");
+      return element_unlocked(index);
+    }
+
+    __host__ __device__ const_reference at(size_type index) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      if(index >= size_)
+        detail::fail_out_of_range("cu_stl::deque::at: index out of range");
+      return element_unlocked(index);
+    }
+
+    __host__ __device__ reference front() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return element_unlocked(0);
+    }
+
+    __host__ __device__ const_reference front() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return element_unlocked(0);
+    }
+
+    __host__ __device__ reference back() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return element_unlocked(size_ - 1);
+    }
+
+    __host__ __device__ const_reference back() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return element_unlocked(size_ - 1);
+    }
+
+    __host__ __device__ iterator begin() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return iterator(this, 0);
+    }
+
+    __host__ __device__ const_iterator begin() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return const_iterator(this, 0);
+    }
+
+    __host__ __device__ const_iterator cbegin() const noexcept
+    {
+      return begin();
+    }
+
+    __host__ __device__ iterator end() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return iterator(this, static_cast<difference_type>(size_));
+    }
+
+    __host__ __device__ const_iterator end() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return const_iterator(this, static_cast<difference_type>(size_));
+    }
+
+    __host__ __device__ const_iterator cend() const noexcept
+    {
+      return end();
+    }
+
+    __host__ __device__ reverse_iterator rbegin() noexcept
+    {
+      return reverse_iterator(end());
+    }
+
+    __host__ __device__ const_reverse_iterator rbegin() const noexcept
+    {
+      return const_reverse_iterator(end());
+    }
+
+    __host__ __device__ const_reverse_iterator crbegin() const noexcept
+    {
+      return const_reverse_iterator(end());
+    }
+
+    __host__ __device__ reverse_iterator rend() noexcept
+    {
+      return reverse_iterator(begin());
+    }
+
+    __host__ __device__ const_reverse_iterator rend() const noexcept
+    {
+      return const_reverse_iterator(begin());
+    }
+
+    __host__ __device__ const_reverse_iterator crend() const noexcept
+    {
+      return const_reverse_iterator(begin());
+    }
+
+    __host__ __device__ void clear() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      destroy_elements_unlocked();
+      head_ = 0;
+      size_ = 0;
+    }
+
+    __host__ __device__ void push_back(const T& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      emplace_back_unlocked(value);
+    }
+
+    __host__ __device__ void push_back(T&& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      emplace_back_unlocked(detail::move(value));
+    }
+
+    template<class... Args>
+    __host__ __device__ reference emplace_back(Args&&... args)
+    {
+      detail::system_lock_guard guard(mutex_);
+      return emplace_back_unlocked(detail::forward<Args>(args)...);
+    }
+
+    __host__ __device__ void push_front(const T& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      emplace_front_unlocked(value);
+    }
+
+    __host__ __device__ void push_front(T&& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      emplace_front_unlocked(detail::move(value));
+    }
+
+    template<class... Args>
+    __host__ __device__ reference emplace_front(Args&&... args)
+    {
+      detail::system_lock_guard guard(mutex_);
+      return emplace_front_unlocked(detail::forward<Args>(args)...);
+    }
+
+    __host__ __device__ void pop_back() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      --size_;
+      cu_managed::destroy_at(data_ + physical_index_unlocked(size_));
+      if(size_ == 0)
+        head_ = 0;
+    }
+
+    __host__ __device__ void pop_front() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      cu_managed::destroy_at(data_ + head_);
+      head_ = head_ + 1 == capacity_ ? 0 : head_ + 1;
+      --size_;
+      if(size_ == 0)
+        head_ = 0;
+    }
+
+    __host__ __device__ iterator insert(const_iterator position,
+                                        const T& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      return insert_at_unlocked(index_of_unlocked(position), value);
+    }
+
+    __host__ __device__ iterator insert(const_iterator position, T&& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      return insert_at_unlocked(index_of_unlocked(position),
+                                detail::move(value));
+    }
+
+    template<class... Args>
+    __host__ __device__ iterator emplace(const_iterator position,
+                                         Args&&... args)
+    {
+      detail::system_lock_guard guard(mutex_);
+      return insert_at_unlocked(index_of_unlocked(position),
+                                detail::forward<Args>(args)...);
+    }
+
+    __host__ __device__ iterator erase(const_iterator position)
+    {
+      detail::system_lock_guard guard(mutex_);
+      const size_type index = index_of_unlocked(position);
+      if(index == size_)
+        detail::fail_out_of_range("cu_stl::deque::erase: invalid iterator");
+      return erase_range_unlocked(index, index + 1);
+    }
+
+    __host__ __device__ iterator erase(const_iterator first,
+                                       const_iterator last)
+    {
+      detail::system_lock_guard guard(mutex_);
+      const size_type first_index = index_of_unlocked(first);
+      const size_type last_index = index_of_unlocked(last);
+      return erase_range_unlocked(first_index, last_index);
+    }
+
+    __host__ __device__ void resize(size_type count)
+    {
+      detail::system_lock_guard guard(mutex_);
+      if(count < size_)
+      {
+        for(size_type index = count; index < size_; ++index)
+          cu_managed::destroy_at(data_ + physical_index_unlocked(index));
+        size_ = count;
+        return;
+      }
+      if(count == size_)
+        return;
+
+      if(count > capacity_)
+        reallocate_unlocked(growth_capacity(count));
+
+      const size_type previous = size_;
+      size_type constructed = previous;
+#if defined(__CUDA_ARCH__)
+      for(; constructed < count; ++constructed)
+        cu_managed::construct_at(data_ + physical_index_unlocked(constructed));
+#else
+      try
+      {
+        for(; constructed < count; ++constructed)
+          cu_managed::construct_at(data_ + physical_index_unlocked(constructed));
+      }
+      catch(...)
+      {
+        for(size_type index = previous; index < constructed; ++index)
+          cu_managed::destroy_at(data_ + physical_index_unlocked(index));
+        throw;
+      }
+#endif
+      size_ = count;
+    }
+
+    __host__ __device__ void resize(size_type count, const T& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      if(count <= size_)
+      {
+        if(count < size_)
+        {
+          for(size_type index = count; index < size_; ++index)
+            cu_managed::destroy_at(data_ + physical_index_unlocked(index));
+          size_ = count;
+        }
+        return;
+      }
+
+      T copy(value);
+      if(count > capacity_)
+        reallocate_unlocked(growth_capacity(count));
+
+      const size_type previous = size_;
+      size_type constructed = previous;
+#if defined(__CUDA_ARCH__)
+      for(; constructed < count; ++constructed)
+        cu_managed::construct_at(data_ + physical_index_unlocked(constructed),
+                             copy);
+#else
+      try
+      {
+        for(; constructed < count; ++constructed)
+          cu_managed::construct_at(data_ + physical_index_unlocked(constructed),
+                               copy);
+      }
+      catch(...)
+      {
+        for(size_type index = previous; index < constructed; ++index)
+          cu_managed::destroy_at(data_ + physical_index_unlocked(index));
+        throw;
+      }
+#endif
+      size_ = count;
+    }
+
+  private:
+    mutable detail::system_mutex mutex_;
+    storage_type storage_;
+    T* data_ = nullptr;
+    size_type capacity_ = 0;
+    size_type head_ = 0;
+    size_type size_ = 0;
+  };
+} // namespace cu_stl

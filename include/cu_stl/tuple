@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include <cu_stl/utility>
+
+#include <cstddef>
+
+namespace cu_stl
+{
+  template<class... Types>
+  struct tuple;
+
+  template<>
+  struct tuple<>
+  {
+    __host__ __device__ tuple() noexcept {}
+  };
+
+  template<class Head, class... Tail>
+  struct tuple<Head, Tail...> : tuple<Tail...>
+  {
+    using base_type = tuple<Tail...>;
+    using head_type = Head;
+
+    Head head;
+
+    __host__ __device__ tuple() : base_type(), head() {}
+
+    template<class UHead, class... UTail,
+             enable_if_t<sizeof...(UTail) == sizeof...(Tail), int> = 0>
+    __host__ __device__ tuple(UHead&& head_value, UTail&&... tail_values)
+        : base_type(forward<UTail>(tail_values)...),
+          head(forward<UHead>(head_value))
+    {
+    }
+
+    template<class OtherHead, class... OtherTail>
+    __host__ __device__ tuple(const tuple<OtherHead, OtherTail...>& other)
+        : base_type(static_cast<const tuple<OtherTail...>&>(other)),
+          head(other.head)
+    {
+    }
+
+    template<class OtherHead, class... OtherTail>
+    __host__ __device__ tuple(tuple<OtherHead, OtherTail...>&& other)
+        : base_type(static_cast<tuple<OtherTail...>&&>(other)),
+          head(move(other.head))
+    {
+    }
+
+    __host__ __device__ tuple(const tuple& other)
+        : base_type(static_cast<const base_type&>(other)),
+          head(other.head)
+    {
+    }
+
+    __host__ __device__ tuple(tuple&& other)
+        : base_type(static_cast<base_type&&>(other)),
+          head(move(other.head))
+    {
+    }
+
+    __host__ __device__ tuple& operator=(const tuple& other)
+    {
+      if(this != &other)
+      {
+        head = other.head;
+        base_type::operator=(static_cast<const base_type&>(other));
+      }
+      return *this;
+    }
+
+    __host__ __device__ tuple& operator=(tuple&& other)
+    {
+      if(this != &other)
+      {
+        head = move(other.head);
+        base_type::operator=(static_cast<base_type&&>(other));
+      }
+      return *this;
+    }
+  };
+
+  template<class... Types>
+  struct tuple_size<tuple<Types...>>
+      : integral_constant<std::size_t, sizeof...(Types)>
+  {
+  };
+
+  template<class Head, class... Tail>
+  struct tuple_element<0, tuple<Head, Tail...>>
+  {
+    using type = Head;
+  };
+
+  template<std::size_t I, class Head, class... Tail>
+  struct tuple_element<I, tuple<Head, Tail...>>
+      : tuple_element<I - 1, tuple<Tail...>>
+  {
+  };
+
+  template<std::size_t I, class Head, class... Tail>
+  __host__ __device__ typename tuple_element<I, tuple<Head, Tail...>>::type&
+  get(tuple<Head, Tail...>& value) noexcept
+  {
+    if constexpr(I == 0)
+      return value.head;
+    else
+      return get<I - 1>(static_cast<tuple<Tail...>&>(value));
+  }
+
+  template<std::size_t I, class Head, class... Tail>
+  __host__ __device__
+      const typename tuple_element<I, tuple<Head, Tail...>>::type&
+  get(const tuple<Head, Tail...>& value) noexcept
+  {
+    if constexpr(I == 0)
+      return value.head;
+    else
+      return get<I - 1>(
+          static_cast<const tuple<Tail...>&>(value));
+  }
+
+  template<std::size_t I, class Head, class... Tail>
+  __host__ __device__ typename tuple_element<I, tuple<Head, Tail...>>::type&&
+  get(tuple<Head, Tail...>&& value) noexcept
+  {
+    if constexpr(I == 0)
+      return move(value.head);
+    else
+      return get<I - 1>(static_cast<tuple<Tail...>&&>(value));
+  }
+
+  template<std::size_t I, class Head, class... Tail>
+  __host__ __device__
+      const typename tuple_element<I, tuple<Head, Tail...>>::type&&
+  get(const tuple<Head, Tail...>&& value) noexcept
+  {
+    if constexpr(I == 0)
+      return move(value.head);
+    else
+      return get<I - 1>(
+          static_cast<const tuple<Tail...>&&>(value));
+  }
+
+  template<class... Types>
+  __host__ __device__ tuple<typename decay<Types>::type...> make_tuple(
+      Types&&... values)
+  {
+    return tuple<typename decay<Types>::type...>(
+        forward<Types>(values)...);
+  }
+} // namespace cu_stl

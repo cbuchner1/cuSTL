@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/config.hpp"
+#include <cu_stl/type_traits>
+
+#include <cstddef>
+#include <cstdint>
+
+namespace cu_stl
+{
+  template<class T>
+  struct less
+  {
+    __host__ __device__ constexpr bool operator()(const T& lhs,
+                                                  const T& rhs) const
+    {
+      return lhs < rhs;
+    }
+  };
+
+  template<class T>
+  struct greater
+  {
+    __host__ __device__ constexpr bool operator()(const T& lhs,
+                                                  const T& rhs) const
+    {
+      return lhs > rhs;
+    }
+  };
+
+  template<class T>
+  struct equal_to
+  {
+    __host__ __device__ constexpr bool operator()(const T& lhs,
+                                                  const T& rhs) const
+    {
+      return lhs == rhs;
+    }
+  };
+
+  template<class T>
+  struct not_equal_to
+  {
+    __host__ __device__ constexpr bool operator()(const T& lhs,
+                                                  const T& rhs) const
+    {
+      return !(lhs == rhs);
+    }
+  };
+
+  template<class T>
+  struct less_equal
+  {
+    __host__ __device__ constexpr bool operator()(const T& lhs,
+                                                  const T& rhs) const
+    {
+      return !(rhs < lhs);
+    }
+  };
+
+  template<class T>
+  struct greater_equal
+  {
+    __host__ __device__ constexpr bool operator()(const T& lhs,
+                                                  const T& rhs) const
+    {
+      return !(lhs < rhs);
+    }
+  };
+
+  namespace detail
+  {
+    __host__ __device__ constexpr std::uint64_t hash_mix(
+        std::uint64_t value) noexcept
+    {
+      value ^= value >> 30;
+      value *= 0xbf58476d1ce4e5b9ULL;
+      value ^= value >> 27;
+      value *= 0x94d049bb133111ebULL;
+      return value ^ (value >> 31);
+    }
+  } // namespace detail
+
+  // Hashing is device-callable. Integral, enum, and pointer types are handled
+  // here; owning string types add their own specializations in their headers.
+  template<class T>
+  struct hash
+  {
+    __host__ __device__ std::size_t operator()(const T& value) const noexcept
+    {
+      static_assert(is_integral<T>::value || is_enum<T>::value ||
+                        is_pointer<T>::value,
+                    "cu_stl::hash has no specialization for this type");
+      if constexpr(is_pointer<T>::value)
+      {
+        return static_cast<std::size_t>(
+            detail::hash_mix(static_cast<std::uint64_t>(
+                reinterpret_cast<std::uintptr_t>(value))));
+      }
+      else
+      {
+        return static_cast<std::size_t>(detail::hash_mix(
+            static_cast<std::uint64_t>(value)));
+      }
+    }
+  };
+} // namespace cu_stl

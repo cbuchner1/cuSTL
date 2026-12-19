@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+// Thin C++20 type-trait support for cuSTL. The traits are compile-time only;
+// aliasing the standard library keeps their behavior familiar. Containers and
+// support headers use this header instead of spelling out <type_traits> directly.
+
+#include <type_traits>
+
+namespace cu_stl
+{
+  using std::add_rvalue_reference;
+  using std::add_rvalue_reference_t;
+  using std::conditional;
+  using std::conditional_t;
+  using std::decay;
+  using std::decay_t;
+  using std::enable_if;
+  using std::enable_if_t;
+  using std::false_type;
+  using std::integral_constant;
+  using std::is_arithmetic;
+  using std::is_arithmetic_v;
+  using std::is_array;
+  using std::is_array_v;
+  using std::is_assignable;
+  using std::is_assignable_v;
+  using std::is_base_of;
+  using std::is_base_of_v;
+  using std::is_const;
+  using std::is_const_v;
+  using std::is_constructible;
+  using std::is_constructible_v;
+  using std::is_convertible;
+  using std::is_convertible_v;
+  using std::is_copy_constructible;
+  using std::is_copy_constructible_v;
+  using std::is_default_constructible;
+  using std::is_default_constructible_v;
+  using std::is_empty;
+  using std::is_empty_v;
+  using std::is_enum;
+  using std::is_enum_v;
+  using std::is_floating_point;
+  using std::is_floating_point_v;
+  using std::is_integral;
+  using std::is_integral_v;
+  using std::is_lvalue_reference;
+  using std::is_lvalue_reference_v;
+  using std::is_move_assignable;
+  using std::is_move_assignable_v;
+  using std::is_move_constructible;
+  using std::is_move_constructible_v;
+  using std::is_nothrow_move_assignable;
+  using std::is_nothrow_move_assignable_v;
+  using std::is_nothrow_move_constructible;
+  using std::is_nothrow_move_constructible_v;
+  using std::is_nothrow_swappable;
+  using std::is_nothrow_swappable_v;
+  using std::is_pointer;
+  using std::is_pointer_v;
+  using std::is_reference;
+  using std::is_reference_v;
+  using std::is_rvalue_reference;
+  using std::is_rvalue_reference_v;
+  using std::is_same;
+  using std::is_same_v;
+  using std::is_standard_layout;
+  using std::is_standard_layout_v;
+  using std::is_trivially_copyable;
+  using std::is_trivially_copyable_v;
+  using std::is_trivially_default_constructible;
+  using std::is_trivially_default_constructible_v;
+  using std::is_trivially_destructible;
+  using std::is_trivially_destructible_v;
+  using std::is_unbounded_array;
+  using std::is_unbounded_array_v;
+  using std::is_void;
+  using std::is_void_v;
+  using std::make_signed;
+  using std::make_signed_t;
+  using std::make_unsigned;
+  using std::make_unsigned_t;
+  using std::remove_cv;
+  using std::remove_cv_t;
+  using std::remove_extent;
+  using std::remove_extent_t;
+  using std::remove_reference;
+  using std::remove_reference_t;
+  using std::true_type;
+  using std::void_t;
+
+  template<class T>
+  using remove_cvref =
+      std::remove_cv_t<std::remove_reference_t<T>>;
+
+  template<class T>
+  using remove_cvref_t = remove_cvref<T>;
+} // namespace cu_stl

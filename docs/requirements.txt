@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (C) 2026 Christian Buchner
+
+sphinx==7.4.7
+breathe==4.35.0
+myst-parser==3.0.1
+furo==2024.8.6

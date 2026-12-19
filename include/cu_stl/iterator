@@ -1,0 +1,529 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/config.hpp"
+#include <cu_stl/type_traits>
+#include <cu_stl/utility>
+
+#include <cstddef>
+#include <iterator>
+#include <type_traits>
+
+namespace cu_stl
+{
+  using input_iterator_tag = std::input_iterator_tag;
+  using output_iterator_tag = std::output_iterator_tag;
+  using forward_iterator_tag = std::forward_iterator_tag;
+  using bidirectional_iterator_tag = std::bidirectional_iterator_tag;
+  using random_access_iterator_tag = std::random_access_iterator_tag;
+  using contiguous_iterator_tag = std::contiguous_iterator_tag;
+
+  template<class Iterator>
+  struct iterator_traits
+  {
+    using difference_type = typename Iterator::difference_type;
+    using value_type = typename Iterator::value_type;
+    using pointer = typename Iterator::pointer;
+    using reference = typename Iterator::reference;
+    using iterator_category = typename Iterator::iterator_category;
+  };
+
+  template<class T>
+  struct iterator_traits<T*>
+  {
+    using difference_type = std::ptrdiff_t;
+    using value_type = T;
+    using pointer = T*;
+    using reference = T&;
+    using iterator_category = std::random_access_iterator_tag;
+  };
+
+  template<class T>
+  struct iterator_traits<const T*>
+  {
+    using difference_type = std::ptrdiff_t;
+    using value_type = T;
+    using pointer = const T*;
+    using reference = const T&;
+    using iterator_category = std::random_access_iterator_tag;
+  };
+
+  // Device-capable counterpart of std::reverse_iterator. The standard adapter
+  // is not reliably device-callable with both supported CUDA compilers, so
+  // cuSTL provides its own. It works with pointers and with the bidirectional
+  // iterators of list, map, and set.
+  template<class Iterator>
+  class reverse_iterator
+  {
+  public:
+    using iterator_type = Iterator;
+    using iterator_category =
+        typename iterator_traits<Iterator>::iterator_category;
+    using value_type = typename iterator_traits<Iterator>::value_type;
+    using difference_type =
+        typename iterator_traits<Iterator>::difference_type;
+    using pointer = typename iterator_traits<Iterator>::pointer;
+    using reference = typename iterator_traits<Iterator>::reference;
+
+    __host__ __device__ reverse_iterator() noexcept {}
+
+    __host__ __device__ explicit reverse_iterator(Iterator iterator) noexcept
+        : current_(iterator)
+    {
+    }
+
+    template<class Other,
+             typename enable_if<
+                 is_convertible<Other, Iterator>::value &&
+                 !is_same<Other, Iterator>::value,
+                 int>::type = 0>
+    __host__ __device__ reverse_iterator(
+        const reverse_iterator<Other>& other) noexcept
+        : current_(other.base())
+    {
+    }
+
+    __host__ __device__ Iterator base() const noexcept
+    {
+      return current_;
+    }
+
+    __host__ __device__ reference operator*() const
+    {
+      Iterator copy = current_;
+      --copy;
+      return *copy;
+    }
+
+    __host__ __device__ pointer operator->() const
+    {
+      return &operator*();
+    }
+
+    __host__ __device__ reverse_iterator& operator++() noexcept
+    {
+      --current_;
+      return *this;
+    }
+
+    __host__ __device__ reverse_iterator operator++(int) noexcept
+    {
+      reverse_iterator copy(*this);
+      --current_;
+      return copy;
+    }
+
+    __host__ __device__ reverse_iterator& operator--() noexcept
+    {
+      ++current_;
+      return *this;
+    }
+
+    __host__ __device__ reverse_iterator operator--(int) noexcept
+    {
+      reverse_iterator copy(*this);
+      ++current_;
+      return copy;
+    }
+
+    __host__ __device__ reverse_iterator operator+(
+        difference_type count) const noexcept
+    {
+      return reverse_iterator(current_ - count);
+    }
+
+    __host__ __device__ reverse_iterator operator-(
+        difference_type count) const noexcept
+    {
+      return reverse_iterator(current_ + count);
+    }
+
+    __host__ __device__ reverse_iterator& operator+=(
+        difference_type count) noexcept
+    {
+      current_ -= count;
+      return *this;
+    }
+
+    __host__ __device__ reverse_iterator& operator-=(
+        difference_type count) noexcept
+    {
+      current_ += count;
+      return *this;
+    }
+
+    __host__ __device__ difference_type operator-(
+        const reverse_iterator& other) const noexcept
+    {
+      return other.current_ - current_;
+    }
+
+    __host__ __device__ reference operator[](difference_type count) const
+    {
+      return *(*this + count);
+    }
+
+    template<class Other>
+    __host__ __device__ bool operator==(
+        const reverse_iterator<Other>& other) const noexcept
+    {
+      return current_ == other.base();
+    }
+
+    template<class Other>
+    __host__ __device__ bool operator!=(
+        const reverse_iterator<Other>& other) const noexcept
+    {
+      return !(*this == other);
+    }
+
+    template<class Other>
+    __host__ __device__ bool operator<(
+        const reverse_iterator<Other>& other) const noexcept
+    {
+      return current_ > other.base();
+    }
+
+    template<class Other>
+    __host__ __device__ bool operator<=(
+        const reverse_iterator<Other>& other) const noexcept
+    {
+      return !(other < *this);
+    }
+
+    template<class Other>
+    __host__ __device__ bool operator>(
+        const reverse_iterator<Other>& other) const noexcept
+    {
+      return other < *this;
+    }
+
+    template<class Other>
+    __host__ __device__ bool operator>=(
+        const reverse_iterator<Other>& other) const noexcept
+    {
+      return !(*this < other);
+    }
+
+    __host__ __device__ friend reverse_iterator operator+(
+        difference_type count, const reverse_iterator& iterator) noexcept
+    {
+      return iterator + count;
+    }
+
+  private:
+    Iterator current_{};
+  };
+
+  template<class Iterator>
+  class move_iterator
+  {
+  public:
+    using iterator_type = Iterator;
+    using iterator_category =
+        typename iterator_traits<Iterator>::iterator_category;
+    using value_type = typename iterator_traits<Iterator>::value_type;
+    using difference_type =
+        typename iterator_traits<Iterator>::difference_type;
+    using pointer = typename iterator_traits<Iterator>::pointer;
+    using reference = typename iterator_traits<Iterator>::value_type&&;
+
+    __host__ __device__ move_iterator() noexcept {}
+
+    __host__ __device__ explicit move_iterator(Iterator iterator) noexcept
+        : current_(iterator)
+    {
+    }
+
+    __host__ __device__ Iterator base() const noexcept
+    {
+      return current_;
+    }
+
+    __host__ __device__ reference operator*() const
+    {
+      return cu_stl::move(*current_);
+    }
+
+    __host__ __device__ move_iterator& operator++() noexcept
+    {
+      ++current_;
+      return *this;
+    }
+
+    __host__ __device__ move_iterator operator++(int) noexcept
+    {
+      move_iterator copy(*this);
+      ++current_;
+      return copy;
+    }
+
+    __host__ __device__ move_iterator& operator--() noexcept
+    {
+      --current_;
+      return *this;
+    }
+
+    __host__ __device__ move_iterator operator--(int) noexcept
+    {
+      move_iterator copy(*this);
+      --current_;
+      return copy;
+    }
+
+    __host__ __device__ move_iterator operator+(
+        difference_type count) const noexcept
+    {
+      return move_iterator(current_ + count);
+    }
+
+    __host__ __device__ move_iterator operator-(
+        difference_type count) const noexcept
+    {
+      return move_iterator(current_ - count);
+    }
+
+    __host__ __device__ move_iterator& operator+=(
+        difference_type count) noexcept
+    {
+      current_ += count;
+      return *this;
+    }
+
+    __host__ __device__ move_iterator& operator-=(
+        difference_type count) noexcept
+    {
+      current_ -= count;
+      return *this;
+    }
+
+    __host__ __device__ difference_type operator-(
+        const move_iterator& other) const noexcept
+    {
+      return current_ - other.current_;
+    }
+
+    __host__ __device__ reference operator[](difference_type count) const
+    {
+      return cu_stl::move(current_[count]);
+    }
+
+    template<class Other>
+    __host__ __device__ bool operator==(
+        const move_iterator<Other>& other) const noexcept
+    {
+      return current_ == other.base();
+    }
+
+    template<class Other>
+    __host__ __device__ bool operator!=(
+        const move_iterator<Other>& other) const noexcept
+    {
+      return !(*this == other);
+    }
+
+    template<class Other>
+    __host__ __device__ bool operator<(
+        const move_iterator<Other>& other) const noexcept
+    {
+      return current_ < other.base();
+    }
+
+    template<class Other>
+    __host__ __device__ bool operator<=(
+        const move_iterator<Other>& other) const noexcept
+    {
+      return !(other < *this);
+    }
+
+    template<class Other>
+    __host__ __device__ bool operator>(
+        const move_iterator<Other>& other) const noexcept
+    {
+      return other < *this;
+    }
+
+    template<class Other>
+    __host__ __device__ bool operator>=(
+        const move_iterator<Other>& other) const noexcept
+    {
+      return !(*this < other);
+    }
+
+    __host__ __device__ friend move_iterator operator+(
+        difference_type count, const move_iterator& iterator) noexcept
+    {
+      return iterator + count;
+    }
+
+  private:
+    Iterator current_{};
+  };
+
+  template<class Iterator>
+  __host__ __device__ move_iterator<Iterator> make_move_iterator(
+      Iterator iterator)
+  {
+    return move_iterator<Iterator>(iterator);
+  }
+
+  template<class Container>
+  __host__ __device__ constexpr auto begin(Container& container)
+      -> decltype(container.begin())
+  {
+    return container.begin();
+  }
+
+  template<class Container>
+  __host__ __device__ constexpr auto begin(const Container& container)
+      -> decltype(container.begin())
+  {
+    return container.begin();
+  }
+
+  template<class Container>
+  __host__ __device__ constexpr auto end(Container& container)
+      -> decltype(container.end())
+  {
+    return container.end();
+  }
+
+  template<class Container>
+  __host__ __device__ constexpr auto end(const Container& container)
+      -> decltype(container.end())
+  {
+    return container.end();
+  }
+
+  template<class T, std::size_t Count>
+  __host__ __device__ constexpr T* begin(T (&array)[Count]) noexcept
+  {
+    return array;
+  }
+
+  template<class T, std::size_t Count>
+  __host__ __device__ constexpr T* end(T (&array)[Count]) noexcept
+  {
+    return array + Count;
+  }
+
+  template<class Container>
+  __host__ __device__ constexpr auto cbegin(const Container& container)
+      -> decltype(cu_stl::begin(container))
+  {
+    return cu_stl::begin(container);
+  }
+
+  template<class Container>
+  __host__ __device__ constexpr auto cend(const Container& container)
+      -> decltype(cu_stl::end(container))
+  {
+    return cu_stl::end(container);
+  }
+
+  template<class Container>
+  __host__ __device__ auto rbegin(Container& container)
+      -> reverse_iterator<decltype(container.end())>
+  {
+    return reverse_iterator<decltype(container.end())>(container.end());
+  }
+
+  template<class Container>
+  __host__ __device__ auto rbegin(const Container& container)
+      -> reverse_iterator<decltype(container.end())>
+  {
+    return reverse_iterator<decltype(container.end())>(container.end());
+  }
+
+  template<class Container>
+  __host__ __device__ auto rend(Container& container)
+      -> reverse_iterator<decltype(container.begin())>
+  {
+    return reverse_iterator<decltype(container.begin())>(container.begin());
+  }
+
+  template<class Container>
+  __host__ __device__ auto rend(const Container& container)
+      -> reverse_iterator<decltype(container.begin())>
+  {
+    return reverse_iterator<decltype(container.begin())>(container.begin());
+  }
+
+  template<class Container>
+  __host__ __device__ auto crbegin(const Container& container)
+      -> decltype(cu_stl::rbegin(container))
+  {
+    return cu_stl::rbegin(container);
+  }
+
+  template<class Container>
+  __host__ __device__ auto crend(const Container& container)
+      -> decltype(cu_stl::rend(container))
+  {
+    return cu_stl::rend(container);
+  }
+
+  template<class Iterator, class Distance>
+  __host__ __device__ constexpr void advance(Iterator& iterator, Distance count)
+  {
+    using category =
+        typename iterator_traits<Iterator>::iterator_category;
+    if constexpr(is_same<category, random_access_iterator_tag>::value)
+    {
+      iterator += static_cast<typename iterator_traits<Iterator>::difference_type>(
+          count);
+    }
+    else
+    {
+      if(count > 0)
+        while(count-- > 0)
+          ++iterator;
+      else
+        while(count++ < 0)
+          --iterator;
+    }
+  }
+
+  template<class Iterator>
+  __host__ __device__ constexpr typename iterator_traits<Iterator>::difference_type
+  distance(Iterator first, Iterator last)
+  {
+    using category =
+        typename iterator_traits<Iterator>::iterator_category;
+    if constexpr(is_same<category, random_access_iterator_tag>::value)
+    {
+      return last - first;
+    }
+    else
+    {
+      typename iterator_traits<Iterator>::difference_type result = 0;
+      while(first != last)
+      {
+        ++first;
+        ++result;
+      }
+      return result;
+    }
+  }
+
+  template<class Iterator>
+  __host__ __device__ constexpr Iterator next(
+      Iterator iterator,
+      typename iterator_traits<Iterator>::difference_type count = 1)
+  {
+    cu_stl::advance(iterator, count);
+    return iterator;
+  }
+
+  template<class Iterator>
+  __host__ __device__ constexpr Iterator prev(
+      Iterator iterator,
+      typename iterator_traits<Iterator>::difference_type count = 1)
+  {
+    cu_stl::advance(iterator, -count);
+    return iterator;
+  }
+} // namespace cu_stl

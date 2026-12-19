@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/unordered_table.hpp"
+#include "functional"
+#include "initializer_list"
+
+#include <cstddef>
+
+namespace cu_stl
+{
+  /** \brief Hash-table set that permits equivalent keys.
+   *
+   * The elements and bucket storage are managed. Public operations use the
+   * container's system-scope lock; see docs/design.md for the concurrency
+   * contract.
+   */
+  template<class Key, class Hash = hash<Key>,
+           class KeyEqual = equal_to<Key>>
+  class unordered_multiset
+      : public detail::unordered_table<const Key, Key, Hash, KeyEqual, true>
+  {
+  private:
+    using base_type = detail::unordered_table<const Key, Key, Hash, KeyEqual,
+                                              true>;
+
+  public:
+    using key_type = Key;
+    using value_type = Key;
+    using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+    using hasher = Hash;
+    using key_equal = KeyEqual;
+    using reference = const value_type&;
+    using const_reference = const value_type&;
+    using pointer = const value_type*;
+    using const_pointer = const value_type*;
+    using iterator = typename base_type::iterator;
+    using const_iterator = typename base_type::const_iterator;
+
+    __host__ __device__ unordered_multiset() : base_type() {}
+
+    __host__ __device__ explicit unordered_multiset(
+        size_type bucket_count, const Hash& hash = Hash(),
+        const KeyEqual& equal = KeyEqual())
+        : base_type(bucket_count, hash, equal)
+    {
+    }
+
+    __host__ __device__ unordered_multiset(const Hash& hash,
+                                           const KeyEqual& equal)
+        : base_type(hash, equal)
+    {
+    }
+
+    __host__ unordered_multiset(cu_stl::initializer_list<value_type> values)
+        : base_type()
+    {
+      for(const value_type& value : values)
+        this->insert(value);
+    }
+
+    __host__ __device__ unordered_multiset(
+        const unordered_multiset& other)
+        : base_type(other)
+    {
+    }
+
+    __host__ __device__ unordered_multiset(unordered_multiset&& other)
+        : base_type(detail::move(other))
+    {
+    }
+
+    __host__ __device__ ~unordered_multiset() {}
+
+    __host__ __device__ unordered_multiset& operator=(
+        const unordered_multiset& other)
+    {
+      base_type::operator=(other);
+      return *this;
+    }
+
+    __host__ __device__ unordered_multiset& operator=(
+        unordered_multiset&& other)
+    {
+      base_type::operator=(detail::move(other));
+      return *this;
+    }
+
+    __host__ unordered_multiset& operator=(
+        cu_stl::initializer_list<value_type> values)
+    {
+      unordered_multiset replacement(values);
+      base_type::swap(replacement);
+      return *this;
+    }
+
+    __host__ __device__ iterator insert(const value_type& value)
+    {
+      return base_type::emplace_multi(value);
+    }
+
+    __host__ __device__ iterator insert(value_type&& value)
+    {
+      return base_type::emplace_multi(detail::move(value));
+    }
+
+    template<class... Args>
+    __host__ __device__ iterator emplace(Args&&... args)
+    {
+      return base_type::emplace_multi(detail::forward<Args>(args)...);
+    }
+  };
+} // namespace cu_stl

@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (C) 2026 Christian Buchner
+
+# Aggregate targets let CPack/CI/developers build one category at a time.
+# The executable targets remain in the normal ALL set, as before.
+add_custom_target(cu_stl_examples_host)
+add_custom_target(cu_stl_examples_device)
+add_custom_target(cu_stl_examples)
+add_dependencies(cu_stl_examples cu_stl_examples_host cu_stl_examples_device)
+
+function(cu_stl_add_example category target source)
+  add_executable(${target} ${source})
+  target_link_libraries(${target} PRIVATE cu_stl::cu_stl)
+  cu_stl_configure(${target} ${CU_STL_HEAP_PARAMETERS})
+  add_dependencies(cu_stl_examples_${category} ${target})
+endfunction()
+
+cu_stl_add_example(host custl_gradebook_example host/gradebook.cpp)
+cu_stl_add_example(host custl_playlist_example host/playlist.cpp)
+cu_stl_add_example(host custl_warehouse_example host/warehouse.cpp)
+cu_stl_add_example(host custl_printer_queue_example host/printer_queue.cpp)
+cu_stl_add_example(host custl_library_catalog_example host/library_catalog.cpp)
+cu_stl_add_example(host custl_course_rosters_example host/course_rosters.cpp)
+cu_stl_add_example(host custl_inverted_index_example host/inverted_index.cpp)
+cu_stl_add_example(host custl_graph_reachability_example host/graph_reachability.cpp)
+cu_stl_add_example(host custl_sieve_example host/sieve.cpp)
+cu_stl_add_example(host custl_attendance_example host/attendance.cpp)
+cu_stl_add_example(host custl_command_parser_example host/command_parser.cpp)
+cu_stl_add_example(host custl_bracket_check_example host/bracket_check.cpp)
+cu_stl_add_example(host custl_priority_tasks_example host/priority_tasks.cpp)
+
+cu_stl_add_example(device custl_vector_example device/vector.cu)
+cu_stl_add_example(device custl_motif_search_example device/motif_search.cu)

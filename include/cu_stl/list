@@ -1,0 +1,597 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/config.hpp"
+#include "detail/errors.hpp"
+#include "detail/synchronization.hpp"
+#include "detail/utility.hpp"
+#include <cu_stl/iterator>
+
+#include <cstddef>
+#include "initializer_list"
+#include <iterator>
+#include <new>
+#include <type_traits>
+
+namespace cu_stl
+{
+  /**
+   * Doubly-linked list. Each element lives in a cu_managed::Object-derived node,
+   * so node allocation and deallocation work from host and device code. The
+   * list object itself also derives from cu_managed::Object.
+   */
+  template<class T>
+  class list : public cu_managed::Object
+  {
+  private:
+    struct node : cu_managed::Object
+    {
+      __host__ __device__ node() : value() {}
+
+      template<class... Args>
+      __host__ __device__ explicit node(Args&&... args)
+          : value(cu_stl::detail::forward<Args>(args)...)
+      {
+      }
+
+      node* previous = nullptr;
+      node* next = nullptr;
+      T value;
+    };
+
+    static_assert(cu_managed::is_heap_aligned_v<node>,
+                  "cu_stl::list node alignment exceeds the managed heap "
+                  "alignment configured by cu_managed");
+
+    node* head_ = nullptr;
+    node* tail_ = nullptr;
+    std::size_t size_ = 0;
+
+  public:
+    using value_type = T;
+    using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+    using reference = T&;
+    using const_reference = const T&;
+    using pointer = T*;
+    using const_pointer = const T*;
+
+    template<bool IsConst>
+    class basic_iterator
+    {
+    public:
+      using node_type = typename std::conditional<IsConst, const node, node>::type;
+      using value_type = T;
+      using pointer = typename std::conditional<IsConst, const T*, T*>::type;
+      using reference = typename std::conditional<IsConst, const T&, T&>::type;
+      using difference_type = std::ptrdiff_t;
+      using iterator_category = std::bidirectional_iterator_tag;
+
+      __host__ __device__ basic_iterator() noexcept {}
+
+      template<bool OtherConst,
+               typename Enable = typename std::enable_if<
+                   IsConst && !OtherConst>::type>
+      __host__ __device__ basic_iterator(const basic_iterator<OtherConst>& other) noexcept
+          : current_(other.current_), owner_(other.owner_)
+      {
+      }
+
+      __host__ __device__ reference operator*() const noexcept
+      {
+        return current_->value;
+      }
+
+      __host__ __device__ pointer operator->() const noexcept
+      {
+        return &current_->value;
+      }
+
+      __host__ __device__ basic_iterator& operator++() noexcept
+      {
+        current_ = current_->next;
+        return *this;
+      }
+
+      __host__ __device__ basic_iterator operator++(int) noexcept
+      {
+        basic_iterator copy(*this);
+        ++(*this);
+        return copy;
+      }
+
+      __host__ __device__ basic_iterator& operator--() noexcept
+      {
+        if(current_ == nullptr)
+          current_ = owner_->tail_;
+        else
+          current_ = current_->previous;
+        return *this;
+      }
+
+      __host__ __device__ basic_iterator operator--(int) noexcept
+      {
+        basic_iterator copy(*this);
+        --(*this);
+        return copy;
+      }
+
+      template<bool OtherConst>
+      __host__ __device__ bool operator==(const basic_iterator<OtherConst>& other) const noexcept
+      {
+        return current_ == other.current_ && owner_ == other.owner_;
+      }
+
+      template<bool OtherConst>
+      __host__ __device__ bool operator!=(const basic_iterator<OtherConst>& other) const noexcept
+      {
+        return !(*this == other);
+      }
+
+      __host__ __device__ node_type* base() const noexcept
+      {
+        return current_;
+      }
+
+    private:
+      __host__ __device__ basic_iterator(node_type* current, const list* owner) noexcept
+          : current_(current), owner_(owner)
+      {
+      }
+
+      template<bool>
+      friend class basic_iterator;
+      friend class list;
+
+      node_type* current_ = nullptr;
+      const list* owner_ = nullptr;
+    };
+
+    using iterator = basic_iterator<false>;
+    using const_iterator = basic_iterator<true>;
+    using reverse_iterator = cu_stl::reverse_iterator<iterator>;
+    using const_reverse_iterator = cu_stl::reverse_iterator<const_iterator>;
+
+    __host__ __device__ list() noexcept {}
+
+    __host__ __device__ explicit list(size_type count)
+    {
+#if defined(__CUDA_ARCH__)
+      for(size_type index = 0; index < count; ++index)
+        push_back_unlocked();
+#else
+      try
+      {
+        for(size_type index = 0; index < count; ++index)
+          push_back_unlocked();
+      }
+      catch(...)
+      {
+        clear_unlocked();
+        throw;
+      }
+#endif
+    }
+
+    __host__ __device__ list(size_type count, const T& value)
+    {
+#if defined(__CUDA_ARCH__)
+      for(size_type index = 0; index < count; ++index)
+        push_back_unlocked(value);
+#else
+      try
+      {
+        for(size_type index = 0; index < count; ++index)
+          push_back_unlocked(value);
+      }
+      catch(...)
+      {
+        clear_unlocked();
+        throw;
+      }
+#endif
+    }
+
+    __host__ list(cu_stl::initializer_list<T> values)
+    {
+#if defined(__CUDA_ARCH__)
+      for(const T& value : values)
+        push_back_unlocked(value);
+#else
+      try
+      {
+        for(const T& value : values)
+          push_back_unlocked(value);
+      }
+      catch(...)
+      {
+        clear_unlocked();
+        throw;
+      }
+#endif
+    }
+
+    __host__ __device__ list(const list& other)
+    {
+      detail::system_lock_guard guard(other.mutex_);
+      copy_from_unlocked(other);
+    }
+
+    __host__ __device__ list(list&& other) noexcept
+    {
+      detail::system_lock_guard guard(other.mutex_);
+      head_ = other.head_;
+      tail_ = other.tail_;
+      size_ = other.size_;
+      other.head_ = nullptr;
+      other.tail_ = nullptr;
+      other.size_ = 0;
+    }
+
+    __host__ __device__ ~list()
+    {
+      clear_unlocked();
+    }
+
+    __host__ __device__ list& operator=(const list& other)
+    {
+      if(this != &other)
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        list replacement;
+        replacement.copy_from_unlocked(other);
+        swap_content(replacement);
+      }
+      return *this;
+    }
+
+    __host__ __device__ list& operator=(list&& other) noexcept
+    {
+      if(this != &other)
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        clear_unlocked();
+        head_ = other.head_;
+        tail_ = other.tail_;
+        size_ = other.size_;
+        other.head_ = nullptr;
+        other.tail_ = nullptr;
+        other.size_ = 0;
+      }
+      return *this;
+    }
+
+    __host__ list& operator=(cu_stl::initializer_list<T> values)
+    {
+      detail::system_lock_guard guard(mutex_);
+      list replacement(values);
+      swap_content(replacement);
+      return *this;
+    }
+
+    __host__ __device__ void swap(list& other) noexcept
+    {
+      if(this != &other)
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        swap_content(other);
+      }
+    }
+
+    __host__ __device__ size_type size() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return size_;
+    }
+
+    __host__ __device__ bool empty() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return size_ == 0;
+    }
+
+    __host__ __device__ reference front() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return head_->value;
+    }
+
+    __host__ __device__ const_reference front() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return head_->value;
+    }
+
+    __host__ __device__ reference back() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return tail_->value;
+    }
+
+    __host__ __device__ const_reference back() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return tail_->value;
+    }
+
+    __host__ __device__ iterator begin() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return iterator(head_, this);
+    }
+
+    __host__ __device__ const_iterator begin() const noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      return const_iterator(head_, this);
+    }
+
+    __host__ __device__ const_iterator cbegin() const noexcept
+    {
+      return begin();
+    }
+
+    __host__ __device__ iterator end() noexcept
+    {
+      return iterator(nullptr, this);
+    }
+
+    __host__ __device__ const_iterator end() const noexcept
+    {
+      return const_iterator(nullptr, this);
+    }
+
+    __host__ __device__ const_iterator cend() const noexcept
+    {
+      return end();
+    }
+
+    __host__ __device__ reverse_iterator rbegin() noexcept
+    {
+      return reverse_iterator(end());
+    }
+
+    __host__ __device__ const_reverse_iterator rbegin() const noexcept
+    {
+      return const_reverse_iterator(end());
+    }
+
+    __host__ __device__ const_reverse_iterator crbegin() const noexcept
+    {
+      return const_reverse_iterator(end());
+    }
+
+    __host__ __device__ reverse_iterator rend() noexcept
+    {
+      return reverse_iterator(begin());
+    }
+
+    __host__ __device__ const_reverse_iterator rend() const noexcept
+    {
+      return const_reverse_iterator(begin());
+    }
+
+    __host__ __device__ const_reverse_iterator crend() const noexcept
+    {
+      return const_reverse_iterator(cbegin());
+    }
+
+    __host__ __device__ void clear() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      clear_unlocked();
+    }
+
+    __host__ __device__ void push_back(const T& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      push_back_unlocked(value);
+    }
+
+    __host__ __device__ void push_back(T&& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      push_back_unlocked(detail::move(value));
+    }
+
+    template<class... Args>
+    __host__ __device__ reference emplace_back(Args&&... args)
+    {
+      detail::system_lock_guard guard(mutex_);
+      node* inserted = push_back_unlocked(detail::forward<Args>(args)...);
+      return inserted->value;
+    }
+
+    __host__ __device__ void push_front(const T& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      push_front_unlocked(value);
+    }
+
+    __host__ __device__ void push_front(T&& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      push_front_unlocked(detail::move(value));
+    }
+
+    template<class... Args>
+    __host__ __device__ reference emplace_front(Args&&... args)
+    {
+      detail::system_lock_guard guard(mutex_);
+      node* inserted = push_front_unlocked(detail::forward<Args>(args)...);
+      return inserted->value;
+    }
+
+    __host__ __device__ void pop_back() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      node* target = tail_;
+      unlink_unlocked(target);
+      delete target;
+    }
+
+    __host__ __device__ void pop_front() noexcept
+    {
+      detail::system_lock_guard guard(mutex_);
+      node* target = head_;
+      unlink_unlocked(target);
+      delete target;
+    }
+
+    __host__ __device__ iterator insert(const_iterator position, const T& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      return iterator(insert_unlocked(position.base(), value), this);
+    }
+
+    __host__ __device__ iterator insert(const_iterator position, T&& value)
+    {
+      detail::system_lock_guard guard(mutex_);
+      return iterator(insert_unlocked(position.base(), detail::move(value)), this);
+    }
+
+    template<class... Args>
+    __host__ __device__ iterator emplace(const_iterator position, Args&&... args)
+    {
+      detail::system_lock_guard guard(mutex_);
+      return iterator(
+          insert_unlocked(position.base(), detail::forward<Args>(args)...), this);
+    }
+
+    __host__ __device__ iterator erase(const_iterator position)
+    {
+      detail::system_lock_guard guard(mutex_);
+      node* target = const_cast<node*>(position.base());
+      if(target == nullptr)
+        detail::fail_out_of_range("cu_stl::list::erase: end iterator");
+      node* next = target->next;
+      unlink_unlocked(target);
+      delete target;
+      return iterator(next, this);
+    }
+
+    __host__ __device__ iterator erase(const_iterator first, const_iterator last)
+    {
+      detail::system_lock_guard guard(mutex_);
+      node* current = const_cast<node*>(first.base());
+      node* final = const_cast<node*>(last.base());
+      while(current != final)
+      {
+        if(current == nullptr)
+          detail::fail_out_of_range("cu_stl::list::erase: invalid range");
+        node* next = current->next;
+        unlink_unlocked(current);
+        delete current;
+        current = next;
+      }
+      return iterator(final, this);
+    }
+
+  private:
+    __host__ __device__ void clear_unlocked() noexcept
+    {
+      node* current = head_;
+      while(current != nullptr)
+      {
+        node* next = current->next;
+        delete current;
+        current = next;
+      }
+      head_ = nullptr;
+      tail_ = nullptr;
+      size_ = 0;
+    }
+
+    __host__ __device__ void swap_content(list& other) noexcept
+    {
+      detail::swap(head_, other.head_);
+      detail::swap(tail_, other.tail_);
+      detail::swap(size_, other.size_);
+    }
+
+    __host__ __device__ void copy_from_unlocked(const list& other)
+    {
+#if defined(__CUDA_ARCH__)
+      for(node* current = other.head_; current != nullptr; current = current->next)
+        push_back_unlocked(current->value);
+#else
+      try
+      {
+        for(node* current = other.head_; current != nullptr;
+            current = current->next)
+          push_back_unlocked(current->value);
+      }
+      catch(...)
+      {
+        clear_unlocked();
+        throw;
+      }
+#endif
+    }
+
+    template<class... Args>
+    __host__ __device__ node* push_back_unlocked(Args&&... args)
+    {
+      node* inserted = new node(detail::forward<Args>(args)...);
+      inserted->previous = tail_;
+      if(tail_ != nullptr)
+        tail_->next = inserted;
+      else
+        head_ = inserted;
+      tail_ = inserted;
+      ++size_;
+      return inserted;
+    }
+
+    template<class... Args>
+    __host__ __device__ node* push_front_unlocked(Args&&... args)
+    {
+      node* inserted = new node(detail::forward<Args>(args)...);
+      inserted->next = head_;
+      if(head_ != nullptr)
+        head_->previous = inserted;
+      else
+        tail_ = inserted;
+      head_ = inserted;
+      ++size_;
+      return inserted;
+    }
+
+    template<class... Args>
+    __host__ __device__ node* insert_unlocked(const node* position, Args&&... args)
+    {
+      if(position == nullptr)
+        return push_back_unlocked(detail::forward<Args>(args)...);
+
+      node* inserted = new node(detail::forward<Args>(args)...);
+      node* target = const_cast<node*>(position);
+      inserted->next = target;
+      inserted->previous = target->previous;
+      if(target->previous != nullptr)
+        target->previous->next = inserted;
+      else
+        head_ = inserted;
+      target->previous = inserted;
+      ++size_;
+      return inserted;
+    }
+
+    __host__ __device__ void unlink_unlocked(node* target) noexcept
+    {
+      if(target->previous != nullptr)
+        target->previous->next = target->next;
+      else
+        head_ = target->next;
+      if(target->next != nullptr)
+        target->next->previous = target->previous;
+      else
+        tail_ = target->previous;
+      --size_;
+    }
+
+    mutable detail::system_mutex mutex_;
+  };
+} // namespace cu_stl
