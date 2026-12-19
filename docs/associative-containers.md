@@ -138,6 +138,32 @@ The unordered containers expose `hash_function()` and `key_eq()`. The wrapper
 constructors accept explicit hash and equality instances, including the
 `(bucket_count, hash, equal)` and `(hash, equal)` forms.
 
+## Modern insertion and node handles
+
+The ordered and unordered containers support modern C++17-style insertion and
+node management:
+
+- `try_emplace` and `insert_or_assign` for the unique map types;
+- hint-based `insert` and `emplace_hint`;
+- `value_comp` on the ordered containers;
+- `extract(iterator)` and `extract(key)`;
+- `node_type`, `insert(node_type&&)`, and the unique-container
+  `insert_return_type`;
+- `merge` for compatible ordered and unordered containers.
+
+Node handles are device-callable. An extracted node keeps its allocated node
+storage, so moving it into another compatible container does not allocate a
+replacement. `merge` transfers nodes whose keys are absent from a unique
+destination; for multi containers all nodes are transferred. Cross-type
+ordered merge is available for `map`/`multimap` and `set`/`multiset`; unordered
+merge is supported for the same container type.
+
+Map node handles (`map`, `multimap`, `unordered_map`, and
+`unordered_multimap`) expose `key()` as `const key_type&`. The underlying nodes
+store `pair<const Key, T>`, so this subset does not provide the standard's
+mutable-key node-handle accessor. `mapped()` provides mutable mapped-value
+access, and set/multiset node handles expose mutable `value()` access.
+
 ## See also
 
 - [Design notes](design.md) for the treap and hash-table implementations.

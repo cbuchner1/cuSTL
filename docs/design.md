@@ -6,8 +6,9 @@ cuSTL is an STL-shaped library for objects that live in CUDAManagedHeap's
 managed heap. It implements `vector`, `vector<bool>`, `list`, `forward_list`,
 `deque`, `map`, `multimap`, `set`, `multiset`, the four `unordered` containers,
 `array`, `bitset`, `basic_string`/`string`, `string_view`, the adaptors
-`stack`, `queue`, and `priority_queue`, host algorithm and numeric subsets,
-and explicit cooperative device algorithms, with
+`stack`, `queue`, and `priority_queue`, `optional`, `span`, a minimal
+ranges/views layer, host algorithm and numeric subsets, and explicit
+cooperative device algorithms, with
 a C++20 baseline and CUDA 12.9. It builds with either nvcc or Clang as the CUDA
 compiler. Owning containers and their nodes derive from
 `cu_managed::Object`; `string_view` is a non-owning view. There are no standard
@@ -39,6 +40,9 @@ non-standard convenience headers. Numeric operations (`accumulate`, `iota`,
 live in `<cu_stl/numeric>`, not in `<cu_stl/algorithm>`; scalar `min`/`max`
 live in `<cu_stl/algorithm>`, not in `<cu_stl/utility>`. `<cu_stl/execution>`
 and `<cu_stl/cooperative>` are cuSTL device extensions, not standard headers.
+`<cu_stl/chrono>` and `<cu_stl/random>` are host-only compatibility layers that
+export the host standard library facilities under `cu_stl`; see
+[Modern utility facilities](modern-utilities.md).
 
 `array`, `pair`, and `tuple` also provide the `std::tuple_size` and
 `std::tuple_element` specializations needed for standard structured bindings.
@@ -199,13 +203,19 @@ tests, bitwise operators, shifts, count/any/none/all, and comparison.
 Singly-linked nodes allocated with `Object::new`. The container stores a
 sentinel and a cached size. Iterators are forward-only; `before_begin`,
 `insert_after`, `emplace_after`, `erase_after`, front operations, resize,
-remove, remove_if, copy/move, and swap are provided.
+remove, remove_if, `sort`, `merge`, `splice_after`, `unique`, `reverse`,
+copy/move, and swap are provided. `sort` uses a stable node-relinking insertion
+sort with `O(n^2)` worst-case cost; `merge` and `splice_after` relink nodes
+without allocation.
 
 ### list
 
 Doubly linked nodes. Each node derives from `cu_managed::Object` and is
 allocated with `new`; node allocation therefore follows the active heap from
-host or device. The list object itself also derives from `Object`.
+host or device. The list object itself also derives from `Object`. Member
+algorithms `sort`, `merge`, `splice`, `unique`, `remove`, `remove_if`, and
+`reverse` are provided. `sort` is a stable node-relinking insertion sort with
+`O(n^2)` worst-case cost; `merge` and `splice` relink nodes without allocation.
 
 ### map, set, multimap, and multiset
 
@@ -324,7 +334,9 @@ searches/bounds (`find`, `find_if`, `find_if_not`, `lower_bound`, `upper_bound`,
 compaction (`copy_if`, `remove`, `remove_if`), sorting (`sort`, `stable_sort`,
 `partial_sort`), element queries (`min_element`, `max_element`,
 `minmax_element`), and device `iota`/`inner_product`/`reduce`/
-`inclusive_scan`/`exclusive_scan`; see
+`inclusive_scan`/`exclusive_scan`; the newer sequence/search/set/permutation
+algorithms are serial `device_single_thread` overloads and group policies are
+rejected by a static_assert; see
 [Device parallel algorithms](device-algorithms.md). The exact-order
 `accumulate`, `partial_sum`, and `adjacent_difference` operations have serial
 `device_single_thread` overloads; group-policy calls are rejected by a
@@ -441,9 +453,9 @@ The requested extension set, the host algorithm and numeric subsets, and the
 device algorithms are implemented. Generic device algorithms accept forward
 iterators, `reverse` accepts bidirectional iterators, and sorting remains
 random-access. Further possible targets include single-pass input/output
-iterator support, range constructors, node handles, hint-based insertion,
-local bucket iteration for unordered containers, and additional
-string/string-view search overloads.
+iterator support, local bucket iteration for unordered containers, cross-type
+unordered merge, a fuller ranges/views/adaptor layer, a device-callable
+`function`, and host-only `filesystem`, `regex`, or `format` facilities.
 
 ## Verification status
 
@@ -469,7 +481,11 @@ caller-provided scratch), stable compaction, sorting, element queries,
 `accumulate`/`partial_sum`/`adjacent_difference`, forward and bidirectional
 iterator coverage, device
 `forward_list`/`list` iterators, the full algorithm/scope matrix, and the
-cooperative/scope-selected launch helpers. A
+cooperative/scope-selected launch helpers. Additional coverage exercises the
+newer serial device algorithms, multi-container node handles, modern
+associative insertion, optional/span/callable utilities, string search and
+conversions, the minimal ranges/views layer, and host-only chrono/random
+headers. A
 header-structure suite includes only
 standard-compatible headers and verifies that paired container declarations are
 exposed by the right headers. A device-link test across two CUDA translation
@@ -491,15 +507,15 @@ The host suites pass in both managed-heap mode and CUDAManagedHeap's malloc
 fallback mode. The concurrency suite exercises every owning container and
 adaptor on host and device, and includes host/device concurrent access to
 `unordered_map`. Host-fallback runs were also checked under Valgrind with no
-definite leaks or memory errors; the only reported live-at-exit bytes are
-reachable/CUDA-runtime blocks.
+definite leaks or memory errors; the only remaining report is a CUDA-runtime
+TLS block classified as possibly lost.
 
 On an nVidia TITAN V (compute capability 7.0, driver 580.196.11, CUDA 12.9),
 both compiler presets build and all CTest binaries pass. That includes the
 CUDA-thread concurrent writes, host/device concurrent vector writes and
 snapshots, local device-side container operations, device-created containers,
-and the two-translation-unit device-link test. The nvcc device suite also
-passes `compute-sanitizer --tool memcheck` with zero errors.
+and the two-translation-unit device-link test. The complete nvcc test suite
+also passes `compute-sanitizer --tool memcheck` with zero errors.
 
 Repeat the verification with:
 

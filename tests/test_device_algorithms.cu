@@ -104,6 +104,47 @@ namespace
     }
   };
 
+  struct less_than_six
+  {
+    __device__ bool operator()(int value) const
+    {
+      return value < 6;
+    }
+  };
+
+  struct add_to_total
+  {
+    int* total;
+
+    __device__ void operator()(int value) const
+    {
+      *total += value;
+    }
+  };
+
+  struct device_rng
+  {
+    using result_type = unsigned int;
+
+    unsigned int state = 12345U;
+
+    __device__ result_type operator()()
+    {
+      state = state * 1664525U + 1013904223U;
+      return state;
+    }
+
+    __device__ static constexpr result_type min()
+    {
+      return 0U;
+    }
+
+    __device__ static constexpr result_type max()
+    {
+      return 0xffffffffU;
+    }
+  };
+
   struct stable_item
   {
     int key;
@@ -1074,6 +1115,233 @@ namespace
                      : 0;
     cu_stl::reverse(policy, list_values->begin(), list_values->end());
     results[3] = 1;
+  }
+
+  __global__ void serial_simple_algorithms_kernel(int* source, int* results)
+  {
+    cu_stl::execution::device_single_thread policy{};
+    results[0] = cu_stl::clamp(5, 1, 3);
+    int minmax_left = 7;
+    int minmax_right = 3;
+    auto bounds = cu_stl::minmax(minmax_left, minmax_right);
+    results[1] = bounds.first;
+    results[2] = bounds.second;
+
+    int copied[3] = {0, 0, 0};
+    cu_stl::copy_backward(policy, source, source + 3, copied + 3);
+    results[3] = copied[0];
+    results[4] = copied[1];
+    results[5] = copied[2];
+
+    int total = 0;
+    auto for_end = cu_stl::for_each_n(
+        policy, source, 2, add_to_total{&total});
+    results[6] = total;
+    results[7] = static_cast<int>(for_end - source);
+    results[8] = cu_stl::is_sorted(policy, source, source + 3) ? 1 : 0;
+
+    int unsorted[3] = {1, 3, 2};
+    auto sorted_until =
+        cu_stl::is_sorted_until(policy, unsorted, unsorted + 3);
+    results[9] = static_cast<int>(sorted_until - unsorted);
+
+    int partitioned[4] = {1, 3, 5, 7};
+    auto partition = cu_stl::partition_point(
+        policy, partitioned, partitioned + 4, less_than_six{});
+    results[10] = static_cast<int>(partition - partitioned);
+
+    int adjacent[4] = {1, 2, 2, 3};
+    auto adjacent_position =
+        cu_stl::adjacent_find(policy, adjacent, adjacent + 4);
+    results[11] = static_cast<int>(adjacent_position - adjacent);
+
+    int other[3] = {7, 3, 9};
+    auto first_of = cu_stl::find_first_of(
+        policy, source, source + 3, other, other + 3);
+    results[12] = static_cast<int>(first_of - source);
+
+    int search_source[6] = {1, 2, 3, 2, 3, 4};
+    int pattern[2] = {2, 3};
+    auto search_position = cu_stl::search(
+        policy, search_source, search_source + 6, pattern, pattern + 2);
+    results[13] = static_cast<int>(search_position - search_source);
+    auto end_position = cu_stl::find_end(
+        policy, search_source, search_source + 6, pattern, pattern + 2);
+    results[14] = static_cast<int>(end_position - search_source);
+
+    int repeated[5] = {1, 2, 2, 2, 3};
+    auto repeated_position =
+        cu_stl::search_n(policy, repeated, repeated + 5, 2, 2);
+    results[15] = static_cast<int>(repeated_position - repeated);
+    auto zero_position =
+        cu_stl::search_n(policy, repeated, repeated + 5, 0, 2);
+    results[16] = static_cast<int>(zero_position - repeated);
+    auto empty_search = cu_stl::search(
+        policy, search_source, search_source + 6, pattern, pattern);
+    results[17] = static_cast<int>(empty_search - search_source);
+    auto empty_find_end = cu_stl::find_end(
+        policy, search_source, search_source + 6, pattern, pattern);
+    results[18] = static_cast<int>(empty_find_end - search_source);
+  }
+
+  __global__ void serial_second_algorithms_kernel(int* results)
+  {
+    cu_stl::execution::device_single_thread policy{};
+
+    int values[6] = {1, 1, 2, 2, 2, 3};
+    auto unique_end = cu_stl::unique(policy, values, values + 6);
+    results[0] = static_cast<int>(unique_end - values);
+    results[1] = values[0];
+    results[2] = values[1];
+    results[3] = values[2];
+
+    int uniques[3] = {0, 0, 0};
+    auto unique_copy_end =
+        cu_stl::unique_copy(policy, values, unique_end, uniques);
+    results[4] = static_cast<int>(unique_copy_end - uniques);
+    results[5] = uniques[0];
+    results[6] = uniques[1];
+    results[7] = uniques[2];
+
+    int partition_values[5] = {1, 2, 3, 4, 5};
+    auto partition_end = cu_stl::partition(
+        policy, partition_values, partition_values + 5, is_even{});
+    results[8] = static_cast<int>(partition_end - partition_values);
+    results[9] = partition_values[0];
+    results[10] = partition_values[1];
+
+    int stable_values[5] = {1, 2, 3, 4, 5};
+    auto stable_end = cu_stl::stable_partition(
+        policy, stable_values, stable_values + 5, is_even{});
+    results[11] = static_cast<int>(stable_end - stable_values);
+    results[12] = stable_values[0];
+    results[13] = stable_values[1];
+    results[14] = stable_values[2];
+    results[15] = stable_values[3];
+    results[16] = stable_values[4];
+
+    int rotated[5] = {1, 2, 3, 4, 5};
+    auto rotate_end = cu_stl::rotate(policy, rotated, rotated + 2, rotated + 5);
+    results[17] = static_cast<int>(rotate_end - rotated);
+    results[18] = rotated[0];
+    results[19] = rotated[1];
+    results[20] = rotated[2];
+    results[21] = rotated[3];
+    results[22] = rotated[4];
+
+    int rotated_copy[5] = {0, 0, 0, 0, 0};
+    auto rotate_copy_end =
+        cu_stl::rotate_copy(policy, rotated, rotated + 2, rotated + 5,
+                            rotated_copy);
+    results[23] = static_cast<int>(rotate_copy_end - rotated_copy);
+    results[24] = rotated_copy[0];
+    results[25] = rotated_copy[1];
+    results[26] = rotated_copy[2];
+    results[27] = rotated_copy[3];
+    results[28] = rotated_copy[4];
+
+    int nth_values[5] = {5, 1, 4, 2, 3};
+    cu_stl::nth_element(policy, nth_values, nth_values + 2, nth_values + 5);
+    results[29] = nth_values[2];
+    results[30] = cu_stl::is_sorted(policy, nth_values, nth_values + 5) ? 1 : 0;
+  }
+
+  __global__ void serial_merge_set_permutation_kernel(int* results)
+  {
+    cu_stl::execution::device_single_thread policy{};
+
+    int first[3] = {1, 3, 5};
+    int second[3] = {2, 4, 6};
+    int merged[6] = {0, 0, 0, 0, 0, 0};
+    auto merge_end =
+        cu_stl::merge(policy, first, first + 3, second, second + 3, merged);
+    results[0] = static_cast<int>(merge_end - merged);
+    results[1] = merged[0];
+    results[2] = merged[1];
+    results[3] = merged[2];
+    results[4] = merged[3];
+    results[5] = merged[4];
+    results[6] = merged[5];
+
+    int inplace[6] = {1, 3, 5, 2, 4, 6};
+    cu_stl::inplace_merge(policy, inplace, inplace + 3, inplace + 6);
+    results[7] = inplace[0];
+    results[8] = inplace[1];
+    results[9] = inplace[2];
+    results[10] = inplace[3];
+    results[11] = inplace[4];
+    results[12] = inplace[5];
+
+    int set_a[3] = {1, 2, 3};
+    int set_b[3] = {2, 3, 4};
+    results[13] = cu_stl::includes(
+                      policy, set_a, set_a + 3, set_b, set_b + 2)
+                      ? 1
+                      : 0;
+    results[14] = cu_stl::includes(
+                      policy, set_a, set_a + 3, set_b, set_b + 3)
+                      ? 1
+                      : 0;
+
+    int union_result[4] = {0, 0, 0, 0};
+    auto union_end = cu_stl::set_union(
+        policy, set_a, set_a + 3, set_b, set_b + 3, union_result);
+    results[15] = static_cast<int>(union_end - union_result);
+    results[16] = union_result[0];
+    results[17] = union_result[3];
+
+    int intersection_result[2] = {0, 0};
+    auto intersection_end = cu_stl::set_intersection(
+        policy, set_a, set_a + 3, set_b, set_b + 3, intersection_result);
+    results[18] = static_cast<int>(intersection_end - intersection_result);
+    results[19] = intersection_result[0];
+    results[20] = intersection_result[1];
+
+    int difference_result[1] = {0};
+    auto difference_end = cu_stl::set_difference(
+        policy, set_a, set_a + 3, set_b, set_b + 3, difference_result);
+    results[21] = static_cast<int>(difference_end - difference_result);
+    results[22] = difference_result[0];
+
+    int symmetric_result[2] = {0, 0};
+    auto symmetric_end = cu_stl::set_symmetric_difference(
+        policy, set_a, set_a + 3, set_b, set_b + 3, symmetric_result);
+    results[23] = static_cast<int>(symmetric_end - symmetric_result);
+    results[24] = symmetric_result[0];
+    results[25] = symmetric_result[1];
+
+    int permutation[3] = {1, 2, 3};
+    results[26] = cu_stl::next_permutation(
+                      policy, permutation, permutation + 3)
+                      ? 1
+                      : 0;
+    results[27] = permutation[0];
+    results[28] = permutation[1];
+    results[29] = permutation[2];
+    results[30] = cu_stl::prev_permutation(
+                      policy, permutation, permutation + 3)
+                      ? 1
+                      : 0;
+    results[31] = permutation[0];
+    results[32] = permutation[1];
+    results[33] = permutation[2];
+    results[34] = cu_stl::prev_permutation(
+                      policy, permutation, permutation + 3)
+                      ? 1
+                      : 0;
+    results[35] = permutation[0];
+    results[36] = permutation[1];
+    results[37] = permutation[2];
+
+    int shuffled[5] = {1, 2, 3, 4, 5};
+    device_rng generator{};
+    cu_stl::shuffle(policy, shuffled, shuffled + 5, generator);
+    cu_stl::sort(policy, shuffled, shuffled + 5);
+    results[38] = shuffled[0];
+    results[39] = shuffled[1];
+    results[40] = shuffled[2];
+    results[41] = shuffled[3];
+    results[42] = shuffled[4];
   }
 
   bool cooperative_launch_supported()
@@ -2353,5 +2621,77 @@ TEST(DeviceAlgorithms, NumericSerialDeviceOperations)
   cudaFree(input);
   cudaFree(output);
   cudaFree(inplace);
+  cudaFree(results);
+}
+
+
+TEST(DeviceAlgorithms, SerialSimpleAlgorithms)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  int* source = nullptr;
+  int* results = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&source),
+                              3 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&results),
+                              19 * sizeof(int)),
+            cudaSuccess);
+  source[0] = 1;
+  source[1] = 2;
+  source[2] = 3;
+
+  serial_simple_algorithms_kernel<<<1, 1>>>(source, results);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+  const int expected[19] = {3, 3, 7, 1, 2, 3, 3, 2, 1, 2, 3, 1, 2,
+                            1, 3, 1, 0, 0, 6};
+  for(int index = 0; index < 19; ++index)
+    EXPECT_EQ(results[index], expected[index]) << "result index " << index;
+
+  cudaFree(source);
+  cudaFree(results);
+}
+
+
+TEST(DeviceAlgorithms, SerialSecondAlgorithms)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  int* results = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&results),
+                              31 * sizeof(int)),
+            cudaSuccess);
+
+  serial_second_algorithms_kernel<<<1, 1>>>(results);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+  const int expected[31] = {3, 1, 2, 3, 3, 1, 2, 3, 2, 2, 4, 2, 2, 4, 1, 3, 5,
+                            3, 3, 4, 5, 1, 2, 5, 5, 1, 2, 3, 4, 3, 1};
+  for(int index = 0; index < 31; ++index)
+    EXPECT_EQ(results[index], expected[index]) << "result index " << index;
+
+  cudaFree(results);
+}
+
+
+TEST(DeviceAlgorithms, SerialMergeSetPermutationAlgorithms)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  int* results = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&results),
+                              43 * sizeof(int)),
+            cudaSuccess);
+
+  serial_merge_set_permutation_kernel<<<1, 1>>>(results);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+  const int expected[43] = {6, 1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 1, 0,
+                            4, 1, 4, 2, 2, 3, 1, 1, 2, 1, 4, 1, 1, 3, 2,
+                            1, 1, 2, 3, 0, 3, 2, 1, 1, 2, 3, 4, 5};
+  for(int index = 0; index < 43; ++index)
+    EXPECT_EQ(results[index], expected[index]) << "result index " << index;
+
   cudaFree(results);
 }

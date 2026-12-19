@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+// Host-only compatibility layer. Wall-clock and time-point facilities are not
+// meaningful in device code, so this header exposes the host standard library
+// implementation under cu_stl::chrono.
+
+#include <chrono>
+
+namespace cu_stl
+{
+  namespace chrono = std::chrono;
+} // namespace cu_stl

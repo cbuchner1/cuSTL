@@ -17,6 +17,7 @@ design
 associative-containers
 algorithms
 numeric
+modern-utilities
 device-algorithms
 cudamanagedheap-integration
 testing

@@ -258,6 +258,147 @@ namespace cu_stl
       }
     }
 
+    __host__ __device__ constexpr size_type find_first_of(
+        basic_string_view value, size_type position = 0) const noexcept
+    {
+      if(position >= size_ || value.size_ == 0)
+        return npos;
+      for(size_type index = position; index < size_; ++index)
+        for(size_type other = 0; other < value.size_; ++other)
+          if(Traits::eq(data_[index], value.data_[other]))
+            return index;
+      return npos;
+    }
+
+    __host__ __device__ constexpr size_type find_first_of(
+        CharT character, size_type position = 0) const noexcept
+    {
+      if(position >= size_)
+        return npos;
+      for(size_type index = position; index < size_; ++index)
+        if(Traits::eq(data_[index], character))
+          return index;
+      return npos;
+    }
+
+    __host__ __device__ constexpr size_type find_last_of(
+        basic_string_view value, size_type position = npos) const noexcept
+    {
+      if(size_ == 0 || value.size_ == 0)
+        return npos;
+      size_type index = position < size_ ? position : size_ - 1;
+      for(;;)
+      {
+        for(size_type other = 0; other < value.size_; ++other)
+          if(Traits::eq(data_[index], value.data_[other]))
+            return index;
+        if(index == 0)
+          return npos;
+        --index;
+      }
+    }
+
+    __host__ __device__ constexpr size_type find_last_of(
+        CharT character, size_type position = npos) const noexcept
+    {
+      if(size_ == 0)
+        return npos;
+      size_type index = position < size_ ? position : size_ - 1;
+      for(;;)
+      {
+        if(Traits::eq(data_[index], character))
+          return index;
+        if(index == 0)
+          return npos;
+        --index;
+      }
+    }
+
+    __host__ __device__ constexpr size_type find_first_not_of(
+        basic_string_view value, size_type position = 0) const noexcept
+    {
+      if(position >= size_)
+        return npos;
+      for(size_type index = position; index < size_; ++index)
+      {
+        bool found = false;
+        for(size_type other = 0; other < value.size_; ++other)
+        {
+          if(Traits::eq(data_[index], value.data_[other]))
+          {
+            found = true;
+            break;
+          }
+        }
+        if(!found)
+          return index;
+      }
+      return npos;
+    }
+
+    __host__ __device__ constexpr size_type find_first_not_of(
+        CharT character, size_type position = 0) const noexcept
+    {
+      if(position >= size_)
+        return npos;
+      for(size_type index = position; index < size_; ++index)
+        if(!Traits::eq(data_[index], character))
+          return index;
+      return npos;
+    }
+
+    __host__ __device__ constexpr size_type find_last_not_of(
+        basic_string_view value, size_type position = npos) const noexcept
+    {
+      if(size_ == 0)
+        return npos;
+      size_type index = position < size_ ? position : size_ - 1;
+      for(;;)
+      {
+        bool found = false;
+        for(size_type other = 0; other < value.size_; ++other)
+        {
+          if(Traits::eq(data_[index], value.data_[other]))
+          {
+            found = true;
+            break;
+          }
+        }
+        if(!found)
+          return index;
+        if(index == 0)
+          return npos;
+        --index;
+      }
+    }
+
+    __host__ __device__ constexpr size_type find_last_not_of(
+        CharT character, size_type position = npos) const noexcept
+    {
+      if(size_ == 0)
+        return npos;
+      size_type index = position < size_ ? position : size_ - 1;
+      for(;;)
+      {
+        if(!Traits::eq(data_[index], character))
+          return index;
+        if(index == 0)
+          return npos;
+        --index;
+      }
+    }
+
+    __host__ __device__ constexpr bool contains(
+        basic_string_view value) const noexcept
+    {
+      return find(value) != npos;
+    }
+
+    __host__ __device__ constexpr bool contains(CharT character) const noexcept
+    {
+      return find(character) != npos;
+    }
+
   private:
     const CharT* data_ = nullptr;
     size_type size_ = 0;

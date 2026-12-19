@@ -16,4 +16,5 @@ bits
 algorithms
 numeric
 device-algorithms
+modern-utilities
 ```

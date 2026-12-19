@@ -18,7 +18,15 @@ The current release includes:
   `reverse`;
 - reduction and element queries: `min`, `max`, `min_element`, `max_element`,
   `minmax_element`, `for_each`, `count`, `count_if`;
-- predicates and comparison: `all_of`, `any_of`, `none_of`, `equal`, `mismatch`.
+- predicates and comparison: `all_of`, `any_of`, `none_of`, `equal`, `mismatch`;
+- additional sequence operations: `unique`, `partition`, `stable_partition`,
+  `nth_element`, `rotate`, `merge`, `inplace_merge`, `shuffle`,
+  `is_sorted`, `is_sorted_until`, `copy_backward`, `for_each_n`;
+- search and set families: `search`, `find_end`, `search_n`, `includes`,
+  `set_union`, `set_intersection`, `set_difference`,
+  `set_symmetric_difference`;
+- permutations and scalar helpers: `next_permutation`, `prev_permutation`,
+  `clamp`, `minmax`.
 
 `accumulate`, `iota`, `inner_product`, `reduce`, and the scan algorithms
 `inclusive_scan`/`exclusive_scan` are provided by the separate
@@ -44,6 +52,8 @@ The host implementations are intentionally modest and allocation-free:
 - `stable_sort` uses a stable insertion sort, `O(n^2)`.
 - `partial_sort` uses selection of the smallest elements, with cost
   proportional to the selected prefix times the remaining range.
+- `nth_element` reuses the full host sort and therefore has `O(n log n)` cost
+  rather than the standard average linear cost.
 
 These are correctness-first choices for the host release. They can be improved
 later without changing the public signatures.
@@ -70,6 +80,12 @@ current device set covers:
   `upper_bound`, `binary_search`, `equal_range`;
 - element queries: `min_element`, `max_element`, `minmax_element`;
 - comparisons: `equal`, `mismatch`.
+
+The newer sequence, search, set, permutation, and scalar operations listed in
+the host scope above have `device_single_thread` overloads. They execute
+serially in the device thread and deliberately do not add group-policy parallel
+implementations; group-policy calls are rejected by a static_assert with a
+serial-algorithm message.
 
 Device `iota`, `inner_product`, `reduce`, `inclusive_scan`, and
 `exclusive_scan` are in `<cu_stl/numeric>`. The scalar helpers `min`, `max`,

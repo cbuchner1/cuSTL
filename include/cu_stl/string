@@ -13,6 +13,7 @@
 #include <cu_stl/iterator>
 
 #include <cstddef>
+#include <string>
 #include <cstdint>
 #include "initializer_list"
 #include <type_traits>
@@ -225,6 +226,28 @@ namespace cu_stl
 #endif
     }
 
+    template<class InputIt,
+             typename std::enable_if<!std::is_integral<InputIt>::value,
+                                     int>::type = 0>
+    __host__ __device__ basic_string(InputIt first, InputIt last)
+    {
+#if defined(__CUDA_ARCH__)
+      for(; first != last; ++first)
+        append_char_unlocked(*first);
+#else
+      try
+      {
+        for(; first != last; ++first)
+          append_char_unlocked(*first);
+      }
+      catch(...)
+      {
+        release_storage_unlocked();
+        throw;
+      }
+#endif
+    }
+
     __host__ __device__ basic_string(const basic_string& other)
     {
       detail::system_lock_guard guard(other.mutex_);
@@ -324,6 +347,17 @@ namespace cu_stl
     {
       detail::system_lock_guard guard(mutex_);
       basic_string replacement(count, character);
+      swap_content_unlocked(replacement);
+      return *this;
+    }
+
+    template<class InputIt,
+             typename std::enable_if<!std::is_integral<InputIt>::value,
+                                     int>::type = 0>
+    __host__ __device__ basic_string& assign(InputIt first, InputIt last)
+    {
+      basic_string replacement(first, last);
+      detail::system_lock_guard guard(mutex_);
       swap_content_unlocked(replacement);
       return *this;
     }
@@ -580,6 +614,223 @@ namespace cu_stl
       return found == nullptr ? npos
                               : static_cast<size_type>(found -
                                                        buffer_unlocked());
+    }
+
+    __host__ __device__ bool starts_with(const basic_string& other) const
+    {
+      detail::dual_system_lock guard(mutex_, other.mutex_);
+      return other.size_ <= size_ &&
+             traits_type::compare(buffer_unlocked(), other.buffer_unlocked(),
+                                  other.size_) == 0;
+    }
+
+    __host__ __device__ bool starts_with(CharT character) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return size_ != 0 && traits_type::eq(buffer_unlocked()[0], character);
+    }
+
+    __host__ __device__ bool starts_with(const CharT* string) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      const size_type count = traits_type::length(string);
+      return count <= size_ &&
+             traits_type::compare(buffer_unlocked(), string, count) == 0;
+    }
+
+    __host__ __device__ bool ends_with(const basic_string& other) const
+    {
+      detail::dual_system_lock guard(mutex_, other.mutex_);
+      return other.size_ <= size_ &&
+             traits_type::compare(buffer_unlocked() + size_ - other.size_,
+                                  other.buffer_unlocked(), other.size_) == 0;
+    }
+
+    __host__ __device__ bool ends_with(CharT character) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return size_ != 0 &&
+             traits_type::eq(buffer_unlocked()[size_ - 1], character);
+    }
+
+    __host__ __device__ bool ends_with(const CharT* string) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      const size_type count = traits_type::length(string);
+      return count <= size_ &&
+             traits_type::compare(buffer_unlocked() + size_ - count, string,
+                                  count) == 0;
+    }
+
+    __host__ __device__ bool contains(const basic_string& other) const
+    {
+      return find(other) != npos;
+    }
+
+    __host__ __device__ bool contains(CharT character) const
+    {
+      return find(character) != npos;
+    }
+
+    __host__ __device__ bool contains(const CharT* string) const
+    {
+      return find(string) != npos;
+    }
+
+    __host__ __device__ size_type rfind(const basic_string& other,
+                                        size_type position = npos) const
+    {
+      detail::dual_system_lock guard(mutex_, other.mutex_);
+      return rfind_pointer_unlocked(other.buffer_unlocked(), other.size_,
+                                    position);
+    }
+
+    __host__ __device__ size_type rfind(const CharT* string,
+                                        size_type position = npos) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return rfind_pointer_unlocked(string, traits_type::length(string),
+                                    position);
+    }
+
+    __host__ __device__ size_type rfind(const CharT* string, size_type position,
+                                        size_type count) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return rfind_pointer_unlocked(string, count, position);
+    }
+
+    __host__ __device__ size_type rfind(CharT character,
+                                        size_type position = npos) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return rfind_pointer_unlocked(&character, 1, position);
+    }
+
+    __host__ __device__ size_type find_first_of(const basic_string& other,
+                                                size_type position = 0) const
+    {
+      detail::dual_system_lock guard(mutex_, other.mutex_);
+      return find_first_of_pointer_unlocked(other.buffer_unlocked(),
+                                            other.size_, position);
+    }
+
+    __host__ __device__ size_type find_first_of(const CharT* string,
+                                                size_type position,
+                                                size_type count) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return find_first_of_pointer_unlocked(string, count, position);
+    }
+
+    __host__ __device__ size_type find_first_of(const CharT* string,
+                                                size_type position = 0) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return find_first_of_pointer_unlocked(string,
+                                            traits_type::length(string),
+                                            position);
+    }
+
+    __host__ __device__ size_type find_first_of(CharT character,
+                                                size_type position = 0) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return find_first_of_pointer_unlocked(&character, 1, position);
+    }
+
+    __host__ __device__ size_type find_last_of(const basic_string& other,
+                                               size_type position = npos) const
+    {
+      detail::dual_system_lock guard(mutex_, other.mutex_);
+      return find_last_of_pointer_unlocked(other.buffer_unlocked(), other.size_,
+                                           position);
+    }
+
+    __host__ __device__ size_type find_last_of(const CharT* string,
+                                               size_type position,
+                                               size_type count) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return find_last_of_pointer_unlocked(string, count, position);
+    }
+
+    __host__ __device__ size_type find_last_of(const CharT* string,
+                                               size_type position = npos) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return find_last_of_pointer_unlocked(string,
+                                           traits_type::length(string),
+                                           position);
+    }
+
+    __host__ __device__ size_type find_last_of(CharT character,
+                                               size_type position = npos) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return find_last_of_pointer_unlocked(&character, 1, position);
+    }
+
+    __host__ __device__ size_type find_first_not_of(
+        const basic_string& other, size_type position = 0) const
+    {
+      detail::dual_system_lock guard(mutex_, other.mutex_);
+      return find_first_not_of_pointer_unlocked(other.buffer_unlocked(),
+                                                other.size_, position);
+    }
+
+    __host__ __device__ size_type find_first_not_of(const CharT* string,
+                                                    size_type position,
+                                                    size_type count) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return find_first_not_of_pointer_unlocked(string, count, position);
+    }
+
+    __host__ __device__ size_type find_first_not_of(
+        const CharT* string, size_type position = 0) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return find_first_not_of_pointer_unlocked(
+          string, traits_type::length(string), position);
+    }
+
+    __host__ __device__ size_type find_first_not_of(
+        CharT character, size_type position = 0) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return find_first_not_of_pointer_unlocked(&character, 1, position);
+    }
+
+    __host__ __device__ size_type find_last_not_of(
+        const basic_string& other, size_type position = npos) const
+    {
+      detail::dual_system_lock guard(mutex_, other.mutex_);
+      return find_last_not_of_pointer_unlocked(other.buffer_unlocked(),
+                                               other.size_, position);
+    }
+
+    __host__ __device__ size_type find_last_not_of(const CharT* string,
+                                                   size_type position,
+                                                   size_type count) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return find_last_not_of_pointer_unlocked(string, count, position);
+    }
+
+    __host__ __device__ size_type find_last_not_of(
+        const CharT* string, size_type position = npos) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return find_last_not_of_pointer_unlocked(
+          string, traits_type::length(string), position);
+    }
+
+    __host__ __device__ size_type find_last_not_of(
+        CharT character, size_type position = npos) const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return find_last_not_of_pointer_unlocked(&character, 1, position);
     }
 
     __host__ __device__ basic_string substr(size_type position = 0,
@@ -1044,6 +1295,102 @@ namespace cu_stl
       return npos;
     }
 
+    __host__ __device__ size_type rfind_pointer_unlocked(
+        const CharT* string, size_type count, size_type position) const
+    {
+      if(count > size_)
+        return npos;
+      if(count == 0)
+        return position < size_ ? position : size_;
+      size_type index = position < size_ ? position : size_ - 1;
+      if(count > size_ - index)
+        index = size_ - count;
+      for(;;)
+      {
+        if(traits_type::compare(buffer_unlocked() + index, string, count) == 0)
+          return index;
+        if(index == 0)
+          return npos;
+        --index;
+      }
+    }
+
+    __host__ __device__ size_type find_first_of_pointer_unlocked(
+        const CharT* string, size_type count, size_type position) const
+    {
+      if(position >= size_ || count == 0)
+        return npos;
+      for(size_type index = position; index < size_; ++index)
+        for(size_type other = 0; other < count; ++other)
+          if(traits_type::eq(buffer_unlocked()[index], string[other]))
+            return index;
+      return npos;
+    }
+
+    __host__ __device__ size_type find_last_of_pointer_unlocked(
+        const CharT* string, size_type count, size_type position) const
+    {
+      if(size_ == 0 || count == 0)
+        return npos;
+      size_type index = position < size_ ? position : size_ - 1;
+      for(;;)
+      {
+        for(size_type other = 0; other < count; ++other)
+          if(traits_type::eq(buffer_unlocked()[index], string[other]))
+            return index;
+        if(index == 0)
+          return npos;
+        --index;
+      }
+    }
+
+    __host__ __device__ size_type find_first_not_of_pointer_unlocked(
+        const CharT* string, size_type count, size_type position) const
+    {
+      if(position >= size_)
+        return npos;
+      for(size_type index = position; index < size_; ++index)
+      {
+        bool found = false;
+        for(size_type other = 0; other < count; ++other)
+        {
+          if(traits_type::eq(buffer_unlocked()[index], string[other]))
+          {
+            found = true;
+            break;
+          }
+        }
+        if(!found)
+          return index;
+      }
+      return npos;
+    }
+
+    __host__ __device__ size_type find_last_not_of_pointer_unlocked(
+        const CharT* string, size_type count, size_type position) const
+    {
+      if(size_ == 0)
+        return npos;
+      size_type index = position < size_ ? position : size_ - 1;
+      for(;;)
+      {
+        bool found = false;
+        for(size_type other = 0; other < count; ++other)
+        {
+          if(traits_type::eq(buffer_unlocked()[index], string[other]))
+          {
+            found = true;
+            break;
+          }
+        }
+        if(!found)
+          return index;
+        if(index == 0)
+          return npos;
+        --index;
+      }
+    }
+
     __host__ __device__ int compare_pointer_unlocked(
         const CharT* string, size_type count) const noexcept
     {
@@ -1256,6 +1603,142 @@ namespace cu_stl
   };
 
   using string = basic_string<char>;
+
+  namespace detail
+  {
+    template<class T>
+    __host__ __device__ basic_string<char> integer_to_string(T value)
+    {
+      using unsigned_type = typename make_unsigned<T>::type;
+      unsigned_type magnitude;
+      bool negative = false;
+      if constexpr(std::is_signed<T>::value)
+      {
+        if(value < 0)
+        {
+          negative = true;
+          magnitude = static_cast<unsigned_type>(0) -
+                      static_cast<unsigned_type>(value);
+        }
+        else
+          magnitude = static_cast<unsigned_type>(value);
+      }
+      else
+        magnitude = static_cast<unsigned_type>(value);
+
+      char reversed[32];
+      std::size_t length = 0;
+      do
+      {
+        reversed[length++] =
+            static_cast<char>('0' + static_cast<int>(magnitude % 10));
+        magnitude /= 10;
+      } while(magnitude != 0);
+      if(negative)
+        reversed[length++] = '-';
+
+      char buffer[32];
+      for(std::size_t index = 0; index < length; ++index)
+        buffer[index] = reversed[length - 1 - index];
+      return basic_string<char>(buffer, length);
+    }
+  } // namespace detail
+
+  __host__ __device__ inline string to_string(int value)
+  {
+    return detail::integer_to_string(value);
+  }
+
+  __host__ __device__ inline string to_string(unsigned value)
+  {
+    return detail::integer_to_string(value);
+  }
+
+  __host__ __device__ inline string to_string(long value)
+  {
+    return detail::integer_to_string(value);
+  }
+
+  __host__ __device__ inline string to_string(unsigned long value)
+  {
+    return detail::integer_to_string(value);
+  }
+
+  __host__ __device__ inline string to_string(long long value)
+  {
+    return detail::integer_to_string(value);
+  }
+
+  __host__ __device__ inline string to_string(unsigned long long value)
+  {
+    return detail::integer_to_string(value);
+  }
+
+  __host__ inline string to_string(float value)
+  {
+    return string(std::to_string(value).c_str());
+  }
+
+  __host__ inline string to_string(double value)
+  {
+    return string(std::to_string(value).c_str());
+  }
+
+  __host__ inline string to_string(long double value)
+  {
+    return string(std::to_string(value).c_str());
+  }
+
+  __host__ inline int stoi(const string& value,
+                           std::size_t* position = nullptr, int base = 10)
+  {
+    return std::stoi(value.c_str(), position, base);
+  }
+
+  __host__ inline long stol(const string& value,
+                            std::size_t* position = nullptr, int base = 10)
+  {
+    return std::stol(value.c_str(), position, base);
+  }
+
+  __host__ inline long long stoll(const string& value,
+                                  std::size_t* position = nullptr,
+                                  int base = 10)
+  {
+    return std::stoll(value.c_str(), position, base);
+  }
+
+  __host__ inline unsigned long stoul(const string& value,
+                                      std::size_t* position = nullptr,
+                                      int base = 10)
+  {
+    return std::stoul(value.c_str(), position, base);
+  }
+
+  __host__ inline unsigned long long stoull(
+      const string& value, std::size_t* position = nullptr, int base = 10)
+  {
+    return std::stoull(value.c_str(), position, base);
+  }
+
+  __host__ inline float stof(const string& value,
+                             std::size_t* position = nullptr)
+  {
+    return std::stof(value.c_str(), position);
+  }
+
+  __host__ inline double stod(const string& value,
+                              std::size_t* position = nullptr)
+  {
+    return std::stod(value.c_str(), position);
+  }
+
+  __host__ inline long double stold(const string& value,
+                                    std::size_t* position = nullptr)
+  {
+    return std::stold(value.c_str(), position);
+  }
+
   using wstring = basic_string<wchar_t>;
   using u16string = basic_string<char16_t>;
   using u32string = basic_string<char32_t>;

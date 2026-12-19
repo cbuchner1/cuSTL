@@ -4,7 +4,7 @@
 
 cmake_minimum_required(VERSION 3.20)
 
-project(cuSTL VERSION 0.2.1 LANGUAGES CXX CUDA)
+project(cuSTL VERSION 0.3.0 LANGUAGES CXX CUDA)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)

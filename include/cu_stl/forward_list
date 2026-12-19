@@ -4,9 +4,11 @@
 
 #pragma once
 
+#include "detail/container_compare.hpp"
 #include "detail/config.hpp"
 #include "detail/synchronization.hpp"
 #include "detail/utility.hpp"
+#include "functional"
 #include "initializer_list"
 #include <cu_stl/iterator>
 
@@ -162,6 +164,29 @@ namespace cu_stl
         append_unlocked(value);
     }
 
+    template<class InputIt,
+             typename std::enable_if<!std::is_integral<InputIt>::value,
+                                     int>::type = 0>
+    __host__ __device__ forward_list(InputIt first, InputIt last)
+        : Object(), mutex_(), sentinel_(), size_(0)
+    {
+#if defined(__CUDA_ARCH__)
+      for(; first != last; ++first)
+        append_unlocked(*first);
+#else
+      try
+      {
+        for(; first != last; ++first)
+          append_unlocked(*first);
+      }
+      catch(...)
+      {
+        clear_unlocked();
+        throw;
+      }
+#endif
+    }
+
     __host__ __device__ forward_list(const forward_list& other)
         : Object(), mutex_(), sentinel_(), size_(0)
     {
@@ -216,6 +241,30 @@ namespace cu_stl
       forward_list replacement(values);
       swap_unlocked(replacement);
       return *this;
+    }
+
+    template<class InputIt,
+             typename std::enable_if<!std::is_integral<InputIt>::value,
+                                     int>::type = 0>
+    __host__ __device__ void assign(InputIt first, InputIt last)
+    {
+      forward_list replacement(first, last);
+      detail::system_lock_guard guard(mutex_);
+      swap_unlocked(replacement);
+    }
+
+    __host__ __device__ void assign(size_type count, const T& value)
+    {
+      forward_list replacement(count, value);
+      detail::system_lock_guard guard(mutex_);
+      swap_unlocked(replacement);
+    }
+
+    __host__ void assign(cu_stl::initializer_list<value_type> values)
+    {
+      forward_list replacement(values);
+      detail::system_lock_guard guard(mutex_);
+      swap_unlocked(replacement);
     }
 
     __host__ __device__ void swap(forward_list& other) noexcept
@@ -360,6 +409,33 @@ namespace cu_stl
       return iterator(before);
     }
 
+    template<class InputIt,
+             typename std::enable_if<!std::is_integral<InputIt>::value,
+                                     int>::type = 0>
+    __host__ __device__ iterator insert_after(const_iterator position,
+                                              InputIt first, InputIt last)
+    {
+      forward_list values(first, last);
+      detail::system_lock_guard guard(mutex_);
+      node_base* before = const_cast<node_base*>(position.node_);
+      for(auto value_iterator = values.begin(); value_iterator != values.end();
+          ++value_iterator)
+        before = insert_after_unlocked(before, *value_iterator);
+      return iterator(before);
+    }
+
+    __host__ iterator insert_after(
+        const_iterator position, cu_stl::initializer_list<value_type> values)
+    {
+      forward_list replacement(values);
+      detail::system_lock_guard guard(mutex_);
+      node_base* before = const_cast<node_base*>(position.node_);
+      for(auto value_iterator = replacement.begin();
+          value_iterator != replacement.end(); ++value_iterator)
+        before = insert_after_unlocked(before, *value_iterator);
+      return iterator(before);
+    }
+
     template<class... Args>
     __host__ __device__ iterator emplace_after(const_iterator position,
                                                Args&&... args)
@@ -425,12 +501,255 @@ namespace cu_stl
       }
     }
 
+    template<class Compare>
+    __host__ __device__ void sort(Compare compare)
+    {
+      detail::system_lock_guard guard(mutex_);
+      if(size_ < 2)
+        return;
+      node_base* current = sentinel_.next;
+      sentinel_.next = nullptr;
+      size_type working_size = 0;
+      while(current != nullptr)
+      {
+        node_base* next = current->next;
+        current->next = nullptr;
+        node_base* before = &sentinel_;
+        while(before->next != nullptr &&
+              !compare(static_cast<node*>(current)->value,
+                       static_cast<node*>(before->next)->value))
+          before = before->next;
+        current->next = before->next;
+        before->next = current;
+        ++working_size;
+        current = next;
+      }
+      size_ = working_size;
+    }
+
+    __host__ __device__ void sort()
+    {
+      using value_type = T;
+      sort(less<value_type>());
+    }
+
+    template<class Compare>
+    __host__ __device__ void merge(forward_list& other, Compare compare)
+    {
+      if(this == &other)
+        return;
+      detail::dual_system_lock guard(mutex_, other.mutex_);
+      if(other.size_ == 0)
+        return;
+      if(size_ == 0)
+      {
+        sentinel_.next = other.sentinel_.next;
+        size_ = other.size_;
+        other.sentinel_.next = nullptr;
+        other.size_ = 0;
+        return;
+      }
+      node_base* left = sentinel_.next;
+      node_base* right = other.sentinel_.next;
+      node_base* result = &sentinel_;
+      sentinel_.next = nullptr;
+      while(left != nullptr && right != nullptr)
+      {
+        if(compare(static_cast<node*>(right)->value,
+                   static_cast<node*>(left)->value))
+        {
+          result->next = right;
+          right = right->next;
+        }
+        else
+        {
+          result->next = left;
+          left = left->next;
+        }
+        result = result->next;
+      }
+      result->next = left != nullptr ? left : right;
+      size_ += other.size_;
+      other.size_ = 0;
+      other.sentinel_.next = nullptr;
+    }
+
+    __host__ __device__ void merge(forward_list& other)
+    {
+      using value_type = T;
+      merge(other, less<value_type>());
+    }
+
+    template<class BinaryPredicate>
+    __host__ __device__ void unique(BinaryPredicate predicate)
+    {
+      detail::system_lock_guard guard(mutex_);
+      node_base* previous = &sentinel_;
+      node_base* current = sentinel_.next;
+      while(current != nullptr)
+      {
+        node_base* next = current->next;
+        if(previous != &sentinel_ &&
+           predicate(static_cast<node*>(previous)->value,
+                     static_cast<node*>(current)->value))
+        {
+          previous->next = next;
+          delete static_cast<node*>(current);
+          --size_;
+        }
+        else
+          previous = current;
+        current = next;
+      }
+    }
+
+    __host__ __device__ void unique()
+    {
+      using value_type = T;
+      unique(equal_to<value_type>());
+    }
+
+    __host__ __device__ void reverse()
+    {
+      detail::system_lock_guard guard(mutex_);
+      node_base* previous = nullptr;
+      node_base* current = sentinel_.next;
+      while(current != nullptr)
+      {
+        node_base* next = current->next;
+        current->next = previous;
+        previous = current;
+        current = next;
+      }
+      sentinel_.next = previous;
+    }
+
     __host__ __device__ size_type max_size() const noexcept
     {
       return static_cast<size_type>(-1) / sizeof(value_type);
     }
 
+    __host__ __device__ void splice_after(const_iterator position,
+                                          forward_list& other)
+    {
+      if(this == &other)
+      {
+        detail::system_lock_guard guard(mutex_);
+        if(other.size_ == 0)
+          return;
+        splice_after_chain_unlocked(
+            const_cast<node_base*>(position.base()), other,
+            &other.sentinel_, nullptr, other.size_);
+      }
+      else
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        if(other.size_ == 0)
+          return;
+        splice_after_chain_unlocked(
+            const_cast<node_base*>(position.base()), other,
+            &other.sentinel_, nullptr, other.size_);
+      }
+    }
+
+    __host__ __device__ void splice_after(const_iterator position,
+                                          forward_list&& other)
+    {
+      splice_after(position, other);
+    }
+
+    __host__ __device__ void splice_after(const_iterator position,
+                                          forward_list& other,
+                                          const_iterator iterator)
+    {
+      node_base* before = const_cast<node_base*>(iterator.base());
+      node_base* chain_begin = before->next;
+      if(chain_begin == nullptr)
+        return;
+      if(this == &other)
+      {
+        detail::system_lock_guard guard(mutex_);
+        node_base* after_position = const_cast<node_base*>(position.base());
+        if(after_position == before || after_position == chain_begin)
+          return;
+        splice_after_chain_unlocked(after_position, other, before,
+                                    chain_begin->next, 1);
+      }
+      else
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        splice_after_chain_unlocked(
+            const_cast<node_base*>(position.base()), other, before,
+            chain_begin->next, 1);
+      }
+    }
+
+    __host__ __device__ void splice_after(const_iterator position,
+                                          forward_list&& other,
+                                          const_iterator iterator)
+    {
+      splice_after(position, other, iterator);
+    }
+
+    __host__ __device__ void splice_after(const_iterator position,
+                                          forward_list& other,
+                                          const_iterator first,
+                                          const_iterator last)
+    {
+      node_base* before = const_cast<node_base*>(first.base());
+      node_base* chain_end = const_cast<node_base*>(last.base());
+      node_base* chain_begin = before->next;
+      if(chain_begin == chain_end)
+        return;
+      size_type count = 0;
+      for(node_base* current = chain_begin; current != chain_end;
+          current = current->next)
+        ++count;
+      if(count == 0)
+        return;
+      if(this == &other)
+      {
+        detail::system_lock_guard guard(mutex_);
+        splice_after_chain_unlocked(
+            const_cast<node_base*>(position.base()), other, before,
+            chain_end, count);
+      }
+      else
+      {
+        detail::dual_system_lock guard(mutex_, other.mutex_);
+        splice_after_chain_unlocked(
+            const_cast<node_base*>(position.base()), other, before,
+            chain_end, count);
+      }
+    }
+
+    __host__ __device__ void splice_after(const_iterator position,
+                                          forward_list&& other,
+                                          const_iterator first,
+                                          const_iterator last)
+    {
+      splice_after(position, other, first, last);
+    }
+
   private:
+    __host__ __device__ void splice_after_chain_unlocked(
+        node_base* after_position, forward_list& other, node_base* before,
+        node_base* chain_end, size_type count)
+    {
+      if(count == 0)
+        return;
+      node_base* chain_begin = before->next;
+      node_base* chain_last = chain_begin;
+      while(chain_last->next != chain_end)
+        chain_last = chain_last->next;
+      before->next = chain_end;
+      other.size_ -= count;
+      node_base* after_chain = after_position->next;
+      after_position->next = chain_begin;
+      chain_last->next = after_chain;
+      size_ += count;
+    }
+
     __host__ __device__ void clear_unlocked() noexcept
     {
       node_base* current = sentinel_.next;
@@ -589,4 +908,10 @@ namespace cu_stl
     node_base sentinel_;
     size_type size_ = 0;
   };
+
+  namespace detail
+  {
+    template<class T>
+    struct is_ordered_container<forward_list<T>> : std::true_type {};
+  }
 } // namespace cu_stl

@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "detail/node_handle.hpp"
+#include "detail/container_compare.hpp"
 #include "detail/errors.hpp"
 #include "unordered_multimap"
 #include "detail/unordered_table.hpp"
@@ -29,6 +31,7 @@ namespace cu_stl
   private:
     using base_type = detail::unordered_table<cu_stl::pair<const Key, T>, Key,
                                               Hash, KeyEqual, false>;
+    using raw_node_type = typename base_type::node_type;
 
   public:
     using key_type = Key;
@@ -44,6 +47,9 @@ namespace cu_stl
     using const_pointer = const value_type*;
     using iterator = typename base_type::iterator;
     using const_iterator = typename base_type::const_iterator;
+    using node_type = detail::map_node_handle<raw_node_type, Key, T>;
+    using insert_return_type =
+        detail::insert_return_type<iterator, node_type>;
 
     __host__ __device__ unordered_map() : base_type() {}
 
@@ -64,6 +70,16 @@ namespace cu_stl
     {
       for(const value_type& value : values)
         this->insert(value);
+    }
+
+    template<class InputIt,
+             typename std::enable_if<!std::is_integral<InputIt>::value,
+                                     int>::type = 0>
+    __host__ __device__ unordered_map(InputIt first, InputIt last)
+        : base_type()
+    {
+      for(; first != last; ++first)
+        this->insert(*first);
     }
 
     __host__ __device__ unordered_map(const unordered_map& other)
@@ -109,10 +125,95 @@ namespace cu_stl
       return base_type::insert_unique(detail::move(value));
     }
 
+    template<class InputIt,
+             typename std::enable_if<!std::is_integral<InputIt>::value,
+                                     int>::type = 0>
+    __host__ __device__ void insert(InputIt first, InputIt last)
+    {
+      for(; first != last; ++first)
+        this->insert(*first);
+    }
+
+    __host__ void insert(cu_stl::initializer_list<value_type> values)
+    {
+      for(const value_type& value : values)
+        this->insert(value);
+    }
+
+    __host__ __device__ iterator insert(const_iterator hint,
+                                        const value_type& value)
+    {
+      (void)hint;
+      return insert(value).first;
+    }
+
+    __host__ __device__ iterator insert(const_iterator hint,
+                                        value_type&& value)
+    {
+      (void)hint;
+      return insert(detail::move(value)).first;
+    }
+
     template<class... Args>
     __host__ __device__ cu_stl::pair<iterator, bool> emplace(Args&&... args)
     {
       return base_type::emplace_unique(detail::forward<Args>(args)...);
+    }
+
+    template<class... Args>
+    __host__ __device__ iterator emplace_hint(const_iterator hint,
+                                              Args&&... args)
+    {
+      (void)hint;
+      return emplace(detail::forward<Args>(args)...).first;
+    }
+
+    template<class... Args>
+    __host__ __device__ cu_stl::pair<iterator, bool> try_emplace(
+        const key_type& key, Args&&... args)
+    {
+      iterator found = this->find(key);
+      if(found != this->end())
+        return cu_stl::pair<iterator, bool>(found, false);
+      mapped_type mapped(detail::forward<Args>(args)...);
+      return this->emplace(key, detail::move(mapped));
+    }
+
+    template<class... Args>
+    __host__ __device__ cu_stl::pair<iterator, bool> try_emplace(
+        key_type&& key, Args&&... args)
+    {
+      iterator found = this->find(key);
+      if(found != this->end())
+        return cu_stl::pair<iterator, bool>(found, false);
+      mapped_type mapped(detail::forward<Args>(args)...);
+      return this->emplace(detail::move(key), detail::move(mapped));
+    }
+
+    template<class M>
+    __host__ __device__ cu_stl::pair<iterator, bool> insert_or_assign(
+        const key_type& key, M&& object)
+    {
+      iterator found = this->find(key);
+      if(found != this->end())
+      {
+        found->second = detail::forward<M>(object);
+        return cu_stl::pair<iterator, bool>(found, false);
+      }
+      return this->emplace(key, detail::forward<M>(object));
+    }
+
+    template<class M>
+    __host__ __device__ cu_stl::pair<iterator, bool> insert_or_assign(
+        key_type&& key, M&& object)
+    {
+      iterator found = this->find(key);
+      if(found != this->end())
+      {
+        found->second = detail::forward<M>(object);
+        return cu_stl::pair<iterator, bool>(found, false);
+      }
+      return this->emplace(detail::move(key), detail::forward<M>(object));
     }
 
     __host__ __device__ mapped_type& operator[](const key_type& key)
@@ -144,5 +245,66 @@ namespace cu_stl
         detail::fail_out_of_range("cu_stl::unordered_map::at: key not found");
       return found->second;
     }
+    __host__ __device__ node_type extract(const_iterator position)
+    {
+      detail::system_lock_guard guard(this->mutex_);
+      raw_node_type* target = this->extract_node_unlocked(position);
+      return node_type(target);
+    }
+
+    __host__ __device__ node_type extract(const key_type& key)
+    {
+      detail::system_lock_guard guard(this->mutex_);
+      raw_node_type* target = this->extract_node_unlocked(key);
+      return node_type(target);
+    }
+
+    __host__ __device__ insert_return_type insert(node_type&& handle)
+    {
+      if(handle.empty())
+        return insert_return_type{this->end_unlocked(), false, node_type()};
+      raw_node_type* node = handle.release();
+      detail::system_lock_guard guard(this->mutex_);
+      auto result = this->insert_unique_node_unlocked(node);
+      if(!result.second)
+        return insert_return_type{result.first, false, node_type(node)};
+      return insert_return_type{result.first, true, node_type()};
+    }
+
+    __host__ __device__ iterator insert(const_iterator hint, node_type&& handle)
+    {
+      (void)hint;
+      return insert(detail::move(handle)).position;
+    }
+
+    __host__ __device__ void merge(unordered_map& other)
+    {
+      if(this == &other)
+        return;
+      for(auto iterator = other.begin(); iterator != other.end();)
+      {
+        auto next = iterator;
+        ++next;
+        const key_type key = iterator->first;
+        if(this->find(key) == this->end())
+        {
+          auto handle = other.extract(iterator);
+          insert(detail::move(handle));
+        }
+        iterator = next;
+      }
+    }
+
+    __host__ __device__ void merge(unordered_map&& other)
+    {
+      merge(other);
+    }
+
   };
+
+  namespace detail
+  {
+    template<class Key, class T, class Hash, class KeyEqual>
+    struct is_unordered_container<unordered_map<Key, T, Hash, KeyEqual>> : std::true_type {};
+  }
 } // namespace cu_stl

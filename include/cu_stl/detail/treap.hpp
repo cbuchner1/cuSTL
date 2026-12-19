@@ -471,10 +471,10 @@ namespace cu_stl
         return nullptr;
       }
 
-      __host__ __device__ void erase_node(node* value) noexcept
+      __host__ __device__ node* extract_node(node* value) noexcept
       {
         if(value == nullptr)
-          return;
+          return nullptr;
         node* merged = merge(value->left, value->right);
         node* parent = value->parent;
         if(merged != nullptr)
@@ -490,8 +490,13 @@ namespace cu_stl
         value->left = nullptr;
         value->right = nullptr;
         value->parent = nullptr;
-        delete value;
         --size_;
+        return value;
+      }
+
+      __host__ __device__ void erase_node(node* value) noexcept
+      {
+        delete extract_node(value);
       }
 
       __host__ __device__ iterator erase(const_iterator position) noexcept

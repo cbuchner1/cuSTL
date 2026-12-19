@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "detail/node_handle.hpp"
+#include "detail/container_compare.hpp"
 #include "detail/unordered_table.hpp"
 #include "unordered_multiset"
 #include "functional"
@@ -27,6 +29,7 @@ namespace cu_stl
   private:
     using base_type = detail::unordered_table<const Key, Key, Hash, KeyEqual,
                                               false>;
+    using raw_node_type = typename base_type::node_type;
 
   public:
     using key_type = Key;
@@ -41,6 +44,9 @@ namespace cu_stl
     using const_pointer = const value_type*;
     using iterator = typename base_type::iterator;
     using const_iterator = typename base_type::const_iterator;
+    using node_type = detail::node_handle<raw_node_type>;
+    using insert_return_type =
+        detail::insert_return_type<iterator, node_type>;
 
     __host__ __device__ unordered_set() : base_type() {}
 
@@ -61,6 +67,16 @@ namespace cu_stl
     {
       for(const value_type& value : values)
         this->insert(value);
+    }
+
+    template<class InputIt,
+             typename std::enable_if<!std::is_integral<InputIt>::value,
+                                     int>::type = 0>
+    __host__ __device__ unordered_set(InputIt first, InputIt last)
+        : base_type()
+    {
+      for(; first != last; ++first)
+        this->insert(*first);
     }
 
     __host__ __device__ unordered_set(const unordered_set& other)
@@ -95,7 +111,21 @@ namespace cu_stl
       return *this;
     }
 
-    __host__ __device__ cu_stl::pair<iterator, bool> insert(
+        __host__ __device__ iterator insert(const_iterator hint,
+                                        const value_type& value)
+    {
+      (void)hint;
+      return insert(value).first;
+    }
+
+    __host__ __device__ iterator insert(const_iterator hint,
+                                        value_type&& value)
+    {
+      (void)hint;
+      return insert(detail::move(value)).first;
+    }
+
+__host__ __device__ cu_stl::pair<iterator, bool> insert(
         const value_type& value)
     {
       return base_type::emplace_unique(value);
@@ -106,10 +136,94 @@ namespace cu_stl
       return base_type::emplace_unique(detail::move(value));
     }
 
+    template<class InputIt,
+             typename std::enable_if<!std::is_integral<InputIt>::value,
+                                     int>::type = 0>
+    __host__ __device__ void insert(InputIt first, InputIt last)
+    {
+      for(; first != last; ++first)
+        this->insert(*first);
+    }
+
+    __host__ void insert(cu_stl::initializer_list<value_type> values)
+    {
+      for(const value_type& value : values)
+        this->insert(value);
+    }
+
     template<class... Args>
     __host__ __device__ cu_stl::pair<iterator, bool> emplace(Args&&... args)
     {
       return base_type::emplace_unique(detail::forward<Args>(args)...);
     }
+
+    template<class... Args>
+    __host__ __device__ iterator emplace_hint(const_iterator hint,
+                                              Args&&... args)
+    {
+      (void)hint;
+      return emplace(detail::forward<Args>(args)...).first;
+    }
+    __host__ __device__ node_type extract(const_iterator position)
+    {
+      detail::system_lock_guard guard(this->mutex_);
+      raw_node_type* target = this->extract_node_unlocked(position);
+      return node_type(target);
+    }
+
+    __host__ __device__ node_type extract(const key_type& key)
+    {
+      detail::system_lock_guard guard(this->mutex_);
+      raw_node_type* target = this->extract_node_unlocked(key);
+      return node_type(target);
+    }
+
+    __host__ __device__ insert_return_type insert(node_type&& handle)
+    {
+      if(handle.empty())
+        return insert_return_type{this->end_unlocked(), false, node_type()};
+      raw_node_type* node = handle.release();
+      detail::system_lock_guard guard(this->mutex_);
+      auto result = this->insert_unique_node_unlocked(node);
+      if(!result.second)
+        return insert_return_type{result.first, false, node_type(node)};
+      return insert_return_type{result.first, true, node_type()};
+    }
+
+    __host__ __device__ iterator insert(const_iterator hint, node_type&& handle)
+    {
+      (void)hint;
+      return insert(detail::move(handle)).position;
+    }
+
+    __host__ __device__ void merge(unordered_set& other)
+    {
+      if(this == &other)
+        return;
+      for(auto iterator = other.begin(); iterator != other.end();)
+      {
+        auto next = iterator;
+        ++next;
+        const key_type key = *iterator;
+        if(this->find(key) == this->end())
+        {
+          auto handle = other.extract(iterator);
+          insert(detail::move(handle));
+        }
+        iterator = next;
+      }
+    }
+
+    __host__ __device__ void merge(unordered_set&& other)
+    {
+      merge(other);
+    }
+
   };
+
+  namespace detail
+  {
+    template<class Key, class Hash, class KeyEqual>
+    struct is_unordered_container<unordered_set<Key, Hash, KeyEqual>> : std::true_type {};
+  }
 } // namespace cu_stl
