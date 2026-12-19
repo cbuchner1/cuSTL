@@ -137,7 +137,7 @@ tests skip cleanly when no GPU is present. The allocation split between
 contiguous buffers and `Object` nodes is documented in
 [Host fallback](docs/design.md#host-fallback).
 
-The full suite has been run on an NVIDIA TITAN V (compute capability 7.0) with
+The full suite has been run on an nVidia TITAN V (compute capability 7.0) with
 CUDA 12.9 using both presets: all host and device tests passed, including the
 host/device concurrency and cross-translation-unit device-link tests. The
 concurrency suite exercises every owning container and the three adaptors on

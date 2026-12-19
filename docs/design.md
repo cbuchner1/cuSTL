@@ -429,7 +429,7 @@ adaptor on host and device, and includes host/device concurrent access to
 definite leaks or memory errors; the only reported live-at-exit bytes are
 reachable/CUDA-runtime blocks.
 
-On an NVIDIA TITAN V (compute capability 7.0, driver 580.196.11, CUDA 12.9),
+On an nVidia TITAN V (compute capability 7.0, driver 580.196.11, CUDA 12.9),
 both compiler presets build and all CTest binaries pass. That includes the
 CUDA-thread concurrent writes, host/device concurrent vector writes and
 snapshots, local device-side container operations, device-created containers,
