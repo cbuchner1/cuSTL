@@ -169,9 +169,12 @@ cmake --build build-bench --target custl_benchmark
 [`examples/`](examples) separates 13 short host examples (each under 100 lines)
 in [`examples/host/`](examples/host) from the device examples in
 [`examples/device/`](examples/device). The host examples are introductory
-sequential-container, associative-container, bit/text, and adaptor exercises;
-see the [examples README](examples/README.md) for the list and run commands.
-CMake provides separate aggregate targets: `cu_stl_examples_host`,
+sequential-container, associative-container, bit/text, and adaptor exercises.
+The device examples include host-prepared device access, a nested-container
+motif search, and a concurrency example where 1024 threads append to one vector
+and the host sorts and verifies the result. See the
+[examples README](examples/README.md) for the list and run commands. CMake
+provides separate aggregate targets: `cu_stl_examples_host`,
 `cu_stl_examples_device`, and `cu_stl_examples`. The host examples use the
 host-only `<cu_stl/algorithm>` subset where useful and otherwise operate
 directly on the containers.

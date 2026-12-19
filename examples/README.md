@@ -45,6 +45,12 @@ Every source file is under 100 lines.
 | [device/vector.cu](device/vector.cu) | a device-visible `vector` initialized with `iota` on the host and modified by a kernel |
 | [device/motif_search.cu](device/motif_search.cu) | a nested `vector<vector<string>>` genome searched on the device for a DNA motif; results returned in a `vector<Hit>` |
 
+## Device concurrency
+
+| Example | Concepts |
+|---|---|
+| [device/concurrent_push_back.cu](device/concurrent_push_back.cu) | 4×256 CUDA threads call `push_back` concurrently; the host sorts and verifies `0..1023` |
+
 The host examples use the host-only algorithms from `<cu_stl/algorithm>`. Device
 algorithms are deferred; the design direction is described in
 [the algorithm notes](../docs/algorithms.md#future-work). Matching device
