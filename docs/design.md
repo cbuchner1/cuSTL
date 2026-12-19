@@ -368,6 +368,12 @@ active.
   are alive, and create or destroy the heap only when no such nodes remain. The
   provenance-aware `managed_raw_array` can release a host allocation even after
   the heap state changes, but that does not relax the rule for nodes.
+- Host fallback changes only the allocation source. It does not disable
+  synchronization: each owning container still holds and acquires its
+  per-container `system_mutex`. On the host that mutex uses `std::atomic_ref`
+  and serializes host threads. The separate
+  `CU_STL_ENABLE_SYNCHRONIZATION=0` compile-time switch is the only way to
+  compile out locking, independent of whether a managed heap is active.
 
 ## Failure semantics
 
