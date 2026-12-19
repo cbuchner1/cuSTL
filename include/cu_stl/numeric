@@ -13,13 +13,67 @@
 
 namespace cu_stl
 {
+  namespace detail
+  {
+    template<class InputIt, class OutputIt, class Operation>
+    __host__ OutputIt inclusive_scan_no_init_host(
+        InputIt first, InputIt last, OutputIt result, Operation operation)
+    {
+      if(first == last)
+        return result;
+      auto running = *first;
+      *result = running;
+      ++result;
+      for(++first; first != last; ++first)
+      {
+        running = operation(running, *first);
+        *result = running;
+        ++result;
+      }
+      return result;
+    }
+
+    template<class InputIt, class OutputIt, class Operation, class T>
+    __host__ OutputIt inclusive_scan_init_host(
+        InputIt first, InputIt last, OutputIt result, Operation operation,
+        T initial)
+    {
+      T running = initial;
+      for(; first != last; ++first)
+      {
+        running = operation(running, *first);
+        *result = running;
+        ++result;
+      }
+      return result;
+    }
+
+    template<class InputIt, class OutputIt, class Operation, class T>
+    __host__ OutputIt exclusive_scan_host(
+        InputIt first, InputIt last, OutputIt result, Operation operation,
+        T initial)
+    {
+      T running = initial;
+      for(; first != last; ++first)
+      {
+        *result = running;
+        ++result;
+        running = operation(running, *first);
+      }
+      return result;
+    }
+  } // namespace detail
   /** \defgroup cu_stl_numeric Numeric algorithms
    * \brief Numeric algorithm subset.
    *
    * These functions operate on iterators and do not acquire container locks.
-   * `iota`, `inner_product`, and `reduce` have explicit device-policy
-   * overloads; `accumulate`, `partial_sum`, and `adjacent_difference` remain
-   * host-only. See docs/numeric.md.
+   * `inclusive_scan`, `exclusive_scan`, `iota`, `inner_product`, and `reduce`
+   * have explicit device-policy overloads. `accumulate`, `partial_sum`, and
+   * `adjacent_difference` have serial `device_single_thread` overloads; group
+   * policies are rejected by a static_assert. Parallel alternatives are
+   * `reduce` for `accumulate`, `inclusive_scan`/`exclusive_scan` for
+   * `partial_sum`, and a shifted `transform` composition for
+   * `adjacent_difference`. See docs/numeric.md.
    *
    * @{
    */
@@ -40,6 +94,69 @@ namespace cu_stl
   {
     for(; first != last; ++first)
       initial = operation(initial, *first);
+    return initial;
+  }
+
+  /** \brief Serial fold of a range on one device thread. */
+  template<class Policy, class InputIt, class T,
+           enable_if_t<is_same<remove_cvref_t<Policy>,
+                               execution::device_single_thread>::value,
+                       int> = 0>
+  __device__ T accumulate(const Policy& policy, InputIt first, InputIt last,
+                          T initial)
+  {
+    (void)policy;
+    for(; first != last; ++first)
+      initial = initial + *first;
+    return initial;
+  }
+
+  /** \brief Serial fold of a range on one device thread. */
+  template<class Policy, class InputIt, class T, class BinaryOperation,
+           enable_if_t<is_same<remove_cvref_t<Policy>,
+                               execution::device_single_thread>::value,
+                       int> = 0>
+  __device__ T accumulate(const Policy& policy, InputIt first, InputIt last,
+                          T initial, BinaryOperation operation)
+  {
+    (void)policy;
+    for(; first != last; ++first)
+      initial = operation(initial, *first);
+    return initial;
+  }
+
+  /** \brief Reject group-policy accumulate calls with a contract diagnostic. */
+  template<class Policy, class InputIt, class T,
+           enable_if_t<detail::is_device_policy<
+                           remove_cvref_t<Policy>>::value &&
+                       !is_same<remove_cvref_t<Policy>,
+                                execution::device_single_thread>::value,
+                       int> = 0>
+  __device__ T accumulate(const Policy&, InputIt, InputIt, T initial)
+  {
+    static_assert(is_same<remove_cvref_t<Policy>,
+                          execution::device_single_thread>::value,
+                  "cu_stl::accumulate requires device_single_thread: serial "
+                  "fold order is part of its contract. Use reduce for a "
+                  "parallel device fold.");
+    return initial;
+  }
+
+  /** \brief Reject group-policy accumulate calls with a contract diagnostic. */
+  template<class Policy, class InputIt, class T, class BinaryOperation,
+           enable_if_t<detail::is_device_policy<
+                           remove_cvref_t<Policy>>::value &&
+                       !is_same<remove_cvref_t<Policy>,
+                                execution::device_single_thread>::value,
+                       int> = 0>
+  __device__ T accumulate(const Policy&, InputIt, InputIt, T initial,
+                          BinaryOperation)
+  {
+    static_assert(is_same<remove_cvref_t<Policy>,
+                          execution::device_single_thread>::value,
+                  "cu_stl::accumulate requires device_single_thread: serial "
+                  "fold order is part of its contract. Use reduce for a "
+                  "parallel device fold.");
     return initial;
   }
 
@@ -69,6 +186,55 @@ namespace cu_stl
   {
     using value_type = typename iterator_traits<InputIt>::value_type;
     return reduce(first, last, value_type{});
+  }
+
+  /** \brief Write the inclusive prefix scan using `+`. */
+  template<class InputIt, class OutputIt>
+  __host__ OutputIt inclusive_scan(InputIt first, InputIt last,
+                                   OutputIt result)
+  {
+    using value_type = typename iterator_traits<InputIt>::value_type;
+    return detail::inclusive_scan_no_init_host(
+        first, last, result, cu_stl::plus<value_type>());
+  }
+
+  /** \brief Write the inclusive prefix scan with a binary operation. */
+  template<class InputIt, class OutputIt, class BinaryOperation>
+  __host__ OutputIt inclusive_scan(InputIt first, InputIt last,
+                                   OutputIt result,
+                                   BinaryOperation operation)
+  {
+    return detail::inclusive_scan_no_init_host(
+        first, last, result, operation);
+  }
+
+  /** \brief Write the inclusive prefix scan with an initial value. */
+  template<class InputIt, class OutputIt, class BinaryOperation, class T>
+  __host__ OutputIt inclusive_scan(InputIt first, InputIt last,
+                                   OutputIt result,
+                                   BinaryOperation operation, T initial)
+  {
+    return detail::inclusive_scan_init_host(
+        first, last, result, operation, initial);
+  }
+
+  /** \brief Write the exclusive prefix scan starting with an initial value. */
+  template<class InputIt, class OutputIt, class T>
+  __host__ OutputIt exclusive_scan(InputIt first, InputIt last,
+                                   OutputIt result, T initial)
+  {
+    return detail::exclusive_scan_host(
+        first, last, result, cu_stl::plus<T>(), initial);
+  }
+
+  /** \brief Write the exclusive prefix scan with a binary operation. */
+  template<class InputIt, class OutputIt, class T, class BinaryOperation>
+  __host__ OutputIt exclusive_scan(InputIt first, InputIt last,
+                                   OutputIt result, T initial,
+                                   BinaryOperation operation)
+  {
+    return detail::exclusive_scan_host(
+        first, last, result, operation, initial);
   }
 
   /** \brief Assign consecutive values to a range. */
@@ -135,6 +301,69 @@ namespace cu_stl
     return reduce(policy, first, last, value_type{});
   }
 
+  /** \brief Write the inclusive prefix scan across a device group. */
+  template<class Policy, class ForwardIt, class OutputIt,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ OutputIt inclusive_scan(const Policy& policy, ForwardIt first,
+                                     ForwardIt last, OutputIt result)
+  {
+    using value_type = typename iterator_traits<ForwardIt>::value_type;
+    return detail::device_inclusive_scan_no_init(
+        policy, first, last, result, cu_stl::plus<value_type>());
+  }
+
+  /** \brief Write the inclusive prefix scan across a device group. */
+  template<class Policy, class ForwardIt, class OutputIt,
+           class BinaryOperation,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ OutputIt inclusive_scan(const Policy& policy, ForwardIt first,
+                                     ForwardIt last, OutputIt result,
+                                     BinaryOperation operation)
+  {
+    return detail::device_inclusive_scan_no_init(
+        policy, first, last, result, operation);
+  }
+
+  /** \brief Write the inclusive prefix scan across a device group. */
+  template<class Policy, class ForwardIt, class OutputIt,
+           class BinaryOperation, class T,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ OutputIt inclusive_scan(const Policy& policy, ForwardIt first,
+                                     ForwardIt last, OutputIt result,
+                                     BinaryOperation operation, T initial)
+  {
+    return detail::device_scan_with_init<false>(
+        policy, first, last, result, initial, operation);
+  }
+
+  /** \brief Write the exclusive prefix scan across a device group. */
+  template<class Policy, class ForwardIt, class OutputIt, class T,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ OutputIt exclusive_scan(const Policy& policy, ForwardIt first,
+                                     ForwardIt last, OutputIt result,
+                                     T initial)
+  {
+    return detail::device_scan_with_init<true>(
+        policy, first, last, result, initial, cu_stl::plus<T>());
+  }
+
+  /** \brief Write the exclusive prefix scan across a device group. */
+  template<class Policy, class ForwardIt, class OutputIt, class T,
+           class BinaryOperation,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ OutputIt exclusive_scan(const Policy& policy, ForwardIt first,
+                                     ForwardIt last, OutputIt result,
+                                     T initial, BinaryOperation operation)
+  {
+    return detail::device_scan_with_init<true>(
+        policy, first, last, result, initial, operation);
+  }
+
   /** \brief Compute the inner product of two ranges. */
   template<class InputIt1, class InputIt2, class T>
   __host__ T inner_product(InputIt1 first1, InputIt1 last1,
@@ -185,7 +414,13 @@ namespace cu_stl
     return initial;
   }
 
-  /** \brief Write the partial sums of a range. */
+  /** \brief Write the partial sums of a range.
+   *
+   * The left-fold order is part of the operation contract. This host overload
+   * and the serial `device_single_thread` overload below preserve that order;
+   * group-policy calls are rejected by a static_assert. Parallel device prefix
+   * scans use `inclusive_scan` or `exclusive_scan`.
+   */
   template<class InputIt, class OutputIt>
   __host__ OutputIt partial_sum(InputIt first, InputIt last, OutputIt result)
   {
@@ -203,7 +438,14 @@ namespace cu_stl
     return result;
   }
 
-  /** \brief Write the partial sums using a caller-supplied operation. */
+  /** \brief Write the partial sums using a caller-supplied operation.
+   *
+   * The left-fold order, including non-associative operations, is part of the
+   * operation contract. This host overload and the serial
+   * `device_single_thread` overload preserve that order; group-policy calls
+   * are rejected by a static_assert. Parallel device prefix scans use
+   * `inclusive_scan` or `exclusive_scan`.
+   */
   template<class InputIt, class OutputIt, class BinaryOperation>
   __host__ OutputIt partial_sum(InputIt first, InputIt last, OutputIt result,
                                 BinaryOperation operation)
@@ -219,6 +461,70 @@ namespace cu_stl
       *result = sum;
       ++result;
     }
+    return result;
+  }
+
+  /** \brief Write exact-order partial sums on one device thread. */
+  template<class Policy, class InputIt, class OutputIt,
+           enable_if_t<is_same<remove_cvref_t<Policy>,
+                               execution::device_single_thread>::value,
+                       int> = 0>
+  __device__ OutputIt partial_sum(const Policy& policy, InputIt first,
+                                  InputIt last, OutputIt result)
+  {
+    using value_type = typename iterator_traits<InputIt>::value_type;
+    return detail::device_inclusive_scan_no_init(
+        policy, first, last, result, cu_stl::plus<value_type>());
+  }
+
+  /** \brief Write exact-order partial sums on one device thread. */
+  template<class Policy, class InputIt, class OutputIt,
+           class BinaryOperation,
+           enable_if_t<is_same<remove_cvref_t<Policy>,
+                               execution::device_single_thread>::value,
+                       int> = 0>
+  __device__ OutputIt partial_sum(const Policy& policy, InputIt first,
+                                  InputIt last, OutputIt result,
+                                  BinaryOperation operation)
+  {
+    return detail::device_inclusive_scan_no_init(
+        policy, first, last, result, operation);
+  }
+
+  /** \brief Reject group-policy partial_sum calls with a contract diagnostic. */
+  template<class Policy, class InputIt, class OutputIt,
+           enable_if_t<detail::is_device_policy<
+                           remove_cvref_t<Policy>>::value &&
+                       !is_same<remove_cvref_t<Policy>,
+                                execution::device_single_thread>::value,
+                       int> = 0>
+  __device__ OutputIt partial_sum(const Policy&, InputIt, InputIt,
+                                  OutputIt result)
+  {
+    static_assert(is_same<remove_cvref_t<Policy>,
+                          execution::device_single_thread>::value,
+                  "cu_stl::partial_sum requires device_single_thread: prefix "
+                  "scan order is part of its contract. Use inclusive_scan or "
+                  "exclusive_scan for parallel device scans.");
+    return result;
+  }
+
+  /** \brief Reject group-policy partial_sum calls with a contract diagnostic. */
+  template<class Policy, class InputIt, class OutputIt,
+           class BinaryOperation,
+           enable_if_t<detail::is_device_policy<
+                           remove_cvref_t<Policy>>::value &&
+                       !is_same<remove_cvref_t<Policy>,
+                                execution::device_single_thread>::value,
+                       int> = 0>
+  __device__ OutputIt partial_sum(const Policy&, InputIt, InputIt,
+                                  OutputIt result, BinaryOperation)
+  {
+    static_assert(is_same<remove_cvref_t<Policy>,
+                          execution::device_single_thread>::value,
+                  "cu_stl::partial_sum requires device_single_thread: prefix "
+                  "scan order is part of its contract. Use inclusive_scan or "
+                  "exclusive_scan for parallel device scans.");
     return result;
   }
 
@@ -260,6 +566,95 @@ namespace cu_stl
       ++result;
       previous = current;
     }
+    return result;
+  }
+
+  /** \brief Serial adjacent differences on one device thread. */
+  template<class Policy, class InputIt, class OutputIt,
+           enable_if_t<is_same<remove_cvref_t<Policy>,
+                               execution::device_single_thread>::value,
+                       int> = 0>
+  __device__ OutputIt adjacent_difference(const Policy& policy,
+                                          InputIt first, InputIt last,
+                                          OutputIt result)
+  {
+    (void)policy;
+    if(first == last)
+      return result;
+    auto previous = *first;
+    *result = previous;
+    ++result;
+    for(++first; first != last; ++first)
+    {
+      const auto current = *first;
+      *result = current - previous;
+      ++result;
+      previous = current;
+    }
+    return result;
+  }
+
+  /** \brief Serial adjacent differences on one device thread. */
+  template<class Policy, class InputIt, class OutputIt,
+           class BinaryOperation,
+           enable_if_t<is_same<remove_cvref_t<Policy>,
+                               execution::device_single_thread>::value,
+                       int> = 0>
+  __device__ OutputIt adjacent_difference(const Policy& policy,
+                                          InputIt first, InputIt last,
+                                          OutputIt result,
+                                          BinaryOperation operation)
+  {
+    (void)policy;
+    if(first == last)
+      return result;
+    auto previous = *first;
+    *result = previous;
+    ++result;
+    for(++first; first != last; ++first)
+    {
+      const auto current = *first;
+      *result = operation(current, previous);
+      ++result;
+      previous = current;
+    }
+    return result;
+  }
+
+  /** \brief Reject group-policy adjacent_difference calls with a diagnostic. */
+  template<class Policy, class InputIt, class OutputIt,
+           enable_if_t<detail::is_device_policy<
+                           remove_cvref_t<Policy>>::value &&
+                       !is_same<remove_cvref_t<Policy>,
+                                execution::device_single_thread>::value,
+                       int> = 0>
+  __device__ OutputIt adjacent_difference(const Policy&, InputIt, InputIt,
+                                          OutputIt result)
+  {
+    static_assert(is_same<remove_cvref_t<Policy>,
+                          execution::device_single_thread>::value,
+                  "cu_stl::adjacent_difference requires device_single_thread: "
+                  "adjacent ordering is part of its contract; there is no "
+                  "direct group-policy overload.");
+    return result;
+  }
+
+  /** \brief Reject group-policy adjacent_difference calls with a diagnostic. */
+  template<class Policy, class InputIt, class OutputIt,
+           class BinaryOperation,
+           enable_if_t<detail::is_device_policy<
+                           remove_cvref_t<Policy>>::value &&
+                       !is_same<remove_cvref_t<Policy>,
+                                execution::device_single_thread>::value,
+                       int> = 0>
+  __device__ OutputIt adjacent_difference(const Policy&, InputIt, InputIt,
+                                          OutputIt result, BinaryOperation)
+  {
+    static_assert(is_same<remove_cvref_t<Policy>,
+                          execution::device_single_thread>::value,
+                  "cu_stl::adjacent_difference requires device_single_thread: "
+                  "adjacent ordering is part of its contract; there is no "
+                  "direct group-policy overload.");
     return result;
   }
 

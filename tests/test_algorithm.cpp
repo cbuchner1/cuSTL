@@ -343,3 +343,55 @@ TEST(Algorithm, ReductionsAndPredicates)
   EXPECT_EQ(*found_difference.first, 3);
   EXPECT_EQ(*found_difference.second, 9);
 }
+
+TEST(Algorithm, Scans)
+{
+  const int input[] = {1, 2, 3, 4, 5};
+  int output[6] = {0, 0, 0, 0, 0, 0};
+
+  auto inclusive_end =
+      cu_stl::inclusive_scan(input, input + 5, output);
+  EXPECT_EQ(inclusive_end, output + 5);
+  const int expected_inclusive[] = {1, 3, 6, 10, 15};
+  for(int index = 0; index < 5; ++index)
+    EXPECT_EQ(output[index], expected_inclusive[index]);
+
+  cu_stl::inclusive_scan(
+      input, input + 5, output, [](int lhs, int rhs) { return lhs + rhs; },
+      10);
+  const int expected_inclusive_init[] = {11, 13, 16, 20, 25};
+  for(int index = 0; index < 5; ++index)
+    EXPECT_EQ(output[index], expected_inclusive_init[index]);
+
+  cu_stl::inclusive_scan(
+      input, input + 5, output, [](int lhs, int rhs) { return lhs - rhs; });
+  const int expected_inclusive_subtract[] = {1, -1, -4, -8, -13};
+  for(int index = 0; index < 5; ++index)
+    EXPECT_EQ(output[index], expected_inclusive_subtract[index]);
+
+  cu_stl::inclusive_scan(
+      input, input + 5, output, [](int lhs, int rhs) { return lhs - rhs; },
+      10);
+  const int expected_inclusive_subtract_init[] = {9, 7, 4, 0, -5};
+  for(int index = 0; index < 5; ++index)
+    EXPECT_EQ(output[index], expected_inclusive_subtract_init[index]);
+
+  auto exclusive_end = cu_stl::exclusive_scan(input, input + 5, output, 10);
+  EXPECT_EQ(exclusive_end, output + 5);
+  const int expected_exclusive_init[] = {10, 11, 13, 16, 20};
+  for(int index = 0; index < 5; ++index)
+    EXPECT_EQ(output[index], expected_exclusive_init[index]);
+
+  cu_stl::exclusive_scan(
+      input, input + 5, output, 10,
+      [](int lhs, int rhs) { return lhs - rhs; });
+  const int expected_exclusive_subtract[] = {10, 9, 7, 4, 0};
+  for(int index = 0; index < 5; ++index)
+    EXPECT_EQ(output[index], expected_exclusive_subtract[index]);
+
+  int unchanged = 42;
+  EXPECT_EQ(cu_stl::inclusive_scan(input, input, &unchanged), &unchanged);
+  EXPECT_EQ(unchanged, 42);
+  EXPECT_EQ(cu_stl::exclusive_scan(input, input, &unchanged, 10), &unchanged);
+  EXPECT_EQ(unchanged, 42);
+}

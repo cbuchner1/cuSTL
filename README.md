@@ -16,15 +16,17 @@ coverage, concurrency behavior, and packaging are subject to change, including
 incompatible changes. It is not production-ready; use it for evaluation,
 experiments, and prototypes rather than as a stable dependency.
 
-The current version is 0.2.0. The host algorithm and numeric subsets are
+The current version is 0.2.1. The host algorithm and numeric subsets are
 available, and explicit device execution policies provide element-wise,
 replacement/reversal, reduction, predicate, search, comparison, stable
 compaction, and sorting algorithms; grid collectives use caller-provided
 scratch. Device algorithm parallelism is based on CUDA's `cooperative_groups`
-API. Element queries, device `inner_product`, and device `reduce` are available;
-generic device algorithms accept forward iterators, `reverse` accepts
-bidirectional iterators, and sorting remains random-access. The order-dependent
-numeric entry points remain host-only.
+API. Element queries, device `inner_product`, device `reduce`, and device
+`inclusive_scan`/`exclusive_scan` are available; generic device algorithms
+accept forward iterators, `reverse` accepts bidirectional iterators, and
+sorting remains random-access. `accumulate`, `partial_sum`, and
+`adjacent_difference` are available on the device only with
+`device_single_thread`; group-policy calls are rejected with a static_assert.
 
 ## About
 
@@ -81,7 +83,7 @@ Currently provided:
 | `<cu_stl/algorithm>` | host-only `sort`, `stable_sort`, `partial_sort`, searching/bounds, copy/transform/fill/generate, remove/replace/reverse, min/max, `for_each`, count, predicates; explicit device overloads for element-wise, replacement/reversal, compaction, count/predicate, search/bounds, element queries, comparison, and sort algorithms |
 | `<cu_stl/execution>` | device policies (`device_single_thread`, `device_scope<Group>`, `device_scratch`), host launch scope tags |
 | `<cu_stl/cooperative>` | cooperative-kernel occupancy, scope-selected launch helpers |
-| `<cu_stl/numeric>` | `accumulate`, `partial_sum`, `adjacent_difference`; host/device `iota`, `inner_product`, `reduce`; host/device `gcd`, `lcm`, `midpoint` |
+| `<cu_stl/numeric>` | host/`device_single_thread` `accumulate`, `partial_sum`, `adjacent_difference`; host/device `iota`, `inner_product`, `reduce`, `inclusive_scan`, `exclusive_scan`; host/device `gcd`, `lcm`, `midpoint` |
 | `<cu_stl/iterator>` | iterator tags/traits, `reverse_iterator`, `move_iterator`, range access (`size`, `empty`, `data`), inserters, `advance`/`distance` |
 | `<cu_stl/functional>` | comparison, arithmetic, logical and bitwise functors, `reference_wrapper`, `ref`/`cref`, `hash` |
 | `<cu_stl/utility>`, `<cu_stl/tuple>` | `pair`, `tuple`, `move`/`forward`/`swap`, `exchange`, `as_const`, in-place tags, `apply`, `make_from_tuple`, `tuple_cat` |
@@ -224,7 +226,7 @@ fails if a device symbol from another CUDA translation unit is not resolved.
 ## CMake integration
 
 ```cmake
-find_package(cu_stl 0.2.0 CONFIG REQUIRED)
+find_package(cu_stl 0.2.1 CONFIG REQUIRED)
 
 add_executable(my_app main.cu)
 target_link_libraries(my_app PRIVATE cu_stl::cu_stl)
@@ -384,10 +386,12 @@ may use `get()` but does not own it.
 ## Future targets
 
 The host algorithm and numeric subsets and the device algorithms are
-implemented. Device element queries, `inner_product`, and `reduce` are
-available; generic device algorithms accept forward iterators, `reverse`
-accepts bidirectional iterators, and sorting remains random-access. The
-order-dependent numeric entry points remain host-only. See the
+implemented. Device element queries, `inner_product`, `reduce`, and
+`inclusive_scan`/`exclusive_scan` are available; generic device algorithms
+accept forward iterators, `reverse` accepts bidirectional iterators, and
+sorting remains random-access. The exact-order `accumulate`, `partial_sum`, and
+`adjacent_difference` operations have serial `device_single_thread` overloads;
+group-policy calls are rejected by a static_assert. See the
 [device algorithm notes](docs/device-algorithms.md#next-work).
 Further possible targets
 include range constructors, node handles, hint-based insertion, local bucket

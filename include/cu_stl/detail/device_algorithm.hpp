@@ -538,13 +538,14 @@ namespace cu_stl
     template<class T, class Group>
     __device__ T* device_scratch_values(
         const execution::device_scratch_scope<Group>& policy,
-        std::size_t count)
+        std::size_t count,
+        const char* message =
+            "cu_stl: scratch buffer is too small or misaligned")
     {
       if(policy.scratch == nullptr ||
          policy.scratch_size < count * sizeof(T) ||
          reinterpret_cast<std::uintptr_t>(policy.scratch) % alignof(T) != 0)
-        fail_insufficient_scratch(
-            "cu_stl: sort scratch buffer is too small or misaligned");
+        fail_insufficient_scratch(message);
       return static_cast<T*>(policy.scratch);
     }
 
@@ -630,8 +631,9 @@ namespace cu_stl
       }
       else
       {
-        value_type* scratch =
-            device_scratch_values<value_type>(policy, count);
+        value_type* scratch = device_scratch_values<value_type>(
+            policy, count,
+            "cu_stl: sort scratch buffer is too small or misaligned");
         const std::size_t group_size = device_policy_size(policy);
         const std::size_t rank =
             static_cast<std::size_t>(policy.group.thread_rank());
@@ -670,8 +672,9 @@ namespace cu_stl
                     "value type");
       if(policy.group.size() == 1U)
         return value;
-      T* scratch =
-          device_scratch_values<T>(policy, policy.group.size());
+      T* scratch = device_scratch_values<T>(
+          policy, policy.group.size(),
+          "cu_stl: grid reduction scratch buffer is too small or misaligned");
       const std::size_t rank =
           static_cast<std::size_t>(policy.group.thread_rank());
       scratch[rank] = value;
@@ -925,6 +928,316 @@ namespace cu_stl
       device_policy_sync(policy);
       return result.has_value ? result.value : initial;
     }
+#if defined(__CUDACC__)
+    template<class T>
+    struct device_block_scan_result
+    {
+      device_optional_value<T> exclusive;
+      device_optional_value<T> total;
+    };
+
+    template<class T, class Operation>
+    __device__ device_block_scan_result<T> device_block_exclusive_scan(
+        cooperative_groups::thread_block block,
+        device_optional_value<T> value, Operation operation)
+    {
+      static_assert(
+          is_trivially_copyable<device_optional_value<T>>::value,
+          "cu_stl scan requires a trivially copyable value type");
+      static_assert(
+          is_default_constructible<T>::value,
+          "cu_stl scan requires a default-constructible value type for "
+          "group scopes");
+      device_optional_combine<T, Operation> combine{operation};
+      if(block.size() <= 32U)
+      {
+        auto group = cooperative_groups::coalesced_threads();
+        const auto exclusive =
+            cooperative_groups::exclusive_scan(group, value, combine);
+        const auto total =
+            cooperative_groups::reduce(group, value, combine);
+        return device_block_scan_result<T>{exclusive, total};
+      }
+      __shared__ device_optional_value<T> warp_aux[33];
+      auto warp = cooperative_groups::coalesced_threads();
+      const unsigned int warp_index = block.thread_rank() / 32U;
+      const unsigned int warp_count = (block.size() + 31U) / 32U;
+      const auto warp_prefix =
+          cooperative_groups::exclusive_scan(warp, value, combine);
+      const auto warp_total =
+          cooperative_groups::reduce(warp, value, combine);
+      if(warp.thread_rank() == 0U)
+        warp_aux[warp_index] = warp_total;
+      block.sync();
+      if(block.thread_rank() < 32U)
+      {
+        auto first_warp = cooperative_groups::coalesced_threads();
+        device_optional_value<T> loaded{false, T{}};
+        if(first_warp.thread_rank() < warp_count)
+          loaded = warp_aux[first_warp.thread_rank()];
+        const auto warp_offsets =
+            cooperative_groups::exclusive_scan(first_warp, loaded, combine);
+        const auto total =
+            cooperative_groups::reduce(first_warp, loaded, combine);
+        warp_aux[first_warp.thread_rank()] = warp_offsets;
+        if(first_warp.thread_rank() == 0U)
+          warp_aux[32] = total;
+      }
+      block.sync();
+      return device_block_scan_result<T>{
+          combine(warp_aux[warp_index], warp_prefix), warp_aux[32]};
+    }
+
+    template<class T, class Group, class Operation>
+    __device__ device_optional_value<T> device_grid_exclusive_scan(
+        const execution::device_scratch_scope<Group>& policy,
+        device_optional_value<T> value, Operation operation)
+    {
+      static_assert(is_same<Group, cooperative_groups::grid_group>::value,
+                    "the scratch policy is intended for grid-scope groups");
+      static_assert(
+          is_trivially_copyable<device_optional_value<T>>::value,
+          "cu_stl scan requires a trivially copyable value type");
+      static_assert(
+          is_default_constructible<T>::value,
+          "cu_stl scan requires a default-constructible value type for "
+          "group scopes");
+      auto grid = policy.group;
+      auto block = cooperative_groups::this_thread_block();
+      const auto block_scan =
+          device_block_exclusive_scan(block, value, operation);
+      const std::size_t block_count =
+          static_cast<std::size_t>(gridDim.x) *
+          static_cast<std::size_t>(gridDim.y) *
+          static_cast<std::size_t>(gridDim.z);
+      const std::size_t block_index =
+          static_cast<std::size_t>(blockIdx.x) +
+          static_cast<std::size_t>(gridDim.x) *
+              (static_cast<std::size_t>(blockIdx.y) +
+               static_cast<std::size_t>(gridDim.y) *
+                   static_cast<std::size_t>(blockIdx.z));
+      device_optional_value<T>* prefixes =
+          device_scratch_values<device_optional_value<T>>(
+              policy, block_count,
+              "cu_stl: scan scratch buffer is too small or misaligned");
+      if(block.thread_rank() == 0U)
+        prefixes[block_index] = block_scan.total;
+      grid.sync();
+      if(grid.thread_rank() == 0U)
+      {
+        device_optional_value<T> running{false, T{}};
+        device_optional_combine<T, Operation> combine{operation};
+        for(std::size_t index = 0; index < block_count; ++index)
+        {
+          const auto current = prefixes[index];
+          prefixes[index] = running;
+          running = combine(running, current);
+        }
+      }
+      grid.sync();
+      device_optional_combine<T, Operation> combine{operation};
+      return combine(prefixes[block_index], block_scan.exclusive);
+    }
+#endif
+
+    template<class Policy, class T, class Operation>
+    __device__ device_optional_value<T> device_group_exclusive_scan(
+        const Policy& policy, device_optional_value<T> value,
+        Operation operation)
+    {
+#if defined(__CUDACC__)
+      using policy_type = remove_cvref_t<Policy>;
+      using group_type = typename policy_type::group_type;
+      if constexpr(is_same<group_type,
+                           cooperative_groups::grid_group>::value)
+      {
+        if constexpr(is_scratch_policy<policy_type>::value)
+          return device_grid_exclusive_scan(policy, value, operation);
+        else
+        {
+          static_assert(
+              is_scratch_policy<policy_type>::value,
+              "grid-scope scans require a device_scratch policy");
+          return value;
+        }
+      }
+      else if constexpr(is_thread_block_group<group_type>::value)
+      {
+        const auto block_scan =
+            device_block_exclusive_scan(policy.group, value, operation);
+        return block_scan.exclusive;
+      }
+      else
+        return cooperative_groups::exclusive_scan(
+            policy.group, value, device_optional_combine<T, Operation>{
+                                     operation});
+#else
+      (void)policy;
+      (void)operation;
+      return value;
+#endif
+    }
+
+    template<class T, class ForwardIt, class Operation>
+    __device__ device_optional_value<T> device_scan_local_total(
+        ForwardIt first, ForwardIt last, Operation operation)
+    {
+      device_optional_value<T> local{false, T{}};
+      for(; first != last; ++first)
+      {
+        T item = *first;
+        if(!local.has_value)
+        {
+          local.has_value = true;
+          local.value = item;
+        }
+        else
+          local.value = operation(local.value, item);
+      }
+      return local;
+    }
+
+    template<class Policy, class ForwardIt, class OutputIt, class Operation>
+    __device__ OutputIt device_inclusive_scan_no_init(
+        const Policy& policy, ForwardIt first, ForwardIt last,
+        OutputIt result, Operation operation)
+    {
+      using policy_type = remove_cvref_t<Policy>;
+      using value_type = typename iterator_traits<ForwardIt>::value_type;
+      static_assert(is_forward_iterator<ForwardIt>::value,
+                    "device inclusive_scan requires forward iterators");
+      static_assert(
+          is_forward_iterator<OutputIt>::value,
+          "device inclusive_scan requires a forward output iterator");
+      if constexpr(is_same<policy_type,
+                           execution::device_single_thread>::value)
+      {
+        if(first == last)
+          return result;
+        value_type running = *first;
+        *result = running;
+        ++result;
+        for(++first; first != last; ++first)
+        {
+          running = operation(running, *first);
+          *result = running;
+          ++result;
+        }
+        return result;
+      }
+      else
+      {
+        static_assert(
+            is_trivially_copyable<device_optional_value<value_type>>::value,
+            "cu_stl scan requires a trivially copyable value type");
+        static_assert(
+            is_default_constructible<value_type>::value,
+            "cu_stl scan requires a default-constructible value type for "
+            "group scopes");
+        device_policy_sync(policy);
+        auto range = device_partition_range(policy, first, last);
+        const auto local =
+            device_scan_local_total<value_type>(range.first, range.second,
+                                                operation);
+        const auto prefix =
+            device_group_exclusive_scan(policy, local, operation);
+        device_optional_value<value_type> running = prefix;
+        auto output = device_iterator_advance(
+            result, device_iterator_offset(first, range.first));
+        for(auto iterator = range.first; iterator != range.second;
+            ++iterator)
+        {
+          if(running.has_value)
+            running.value = operation(running.value, *iterator);
+          else
+          {
+            running.has_value = true;
+            running.value = *iterator;
+          }
+          *output = running.value;
+          ++output;
+        }
+        device_policy_sync(policy);
+        return device_iterator_advance(
+            result, device_iterator_distance(first, last));
+      }
+    }
+
+    template<bool Exclusive, class Policy, class ForwardIt, class OutputIt,
+             class T, class Operation>
+    __device__ OutputIt device_scan_with_init(
+        const Policy& policy, ForwardIt first, ForwardIt last,
+        OutputIt result, T initial, Operation operation)
+    {
+      using policy_type = remove_cvref_t<Policy>;
+      static_assert(is_forward_iterator<ForwardIt>::value,
+                    "device scan requires forward iterators");
+      static_assert(
+          is_forward_iterator<OutputIt>::value,
+          "device scan requires a forward output iterator");
+      if constexpr(is_same<policy_type,
+                           execution::device_single_thread>::value)
+      {
+        T running = initial;
+        for(; first != last; ++first)
+        {
+          if constexpr(Exclusive)
+          {
+            *result = running;
+            ++result;
+            running = operation(running, *first);
+          }
+          else
+          {
+            running = operation(running, *first);
+            *result = running;
+            ++result;
+          }
+        }
+        return result;
+      }
+      else
+      {
+        static_assert(
+            is_trivially_copyable<device_optional_value<T>>::value,
+            "cu_stl scan requires a trivially copyable value type");
+        static_assert(
+            is_default_constructible<T>::value,
+            "cu_stl scan requires a default-constructible value type for "
+            "group scopes");
+        device_policy_sync(policy);
+        auto range = device_partition_range(policy, first, last);
+        const auto local =
+            device_scan_local_total<T>(range.first, range.second, operation);
+        const auto prefix =
+            device_group_exclusive_scan(policy, local, operation);
+        T running = initial;
+        if(prefix.has_value)
+          running = operation(initial, prefix.value);
+        auto output = device_iterator_advance(
+            result, device_iterator_offset(first, range.first));
+        for(auto iterator = range.first; iterator != range.second;
+            ++iterator)
+        {
+          if constexpr(Exclusive)
+          {
+            *output = running;
+            ++output;
+            running = operation(running, *iterator);
+          }
+          else
+          {
+            running = operation(running, *iterator);
+            *output = running;
+            ++output;
+          }
+        }
+        device_policy_sync(policy);
+        return device_iterator_advance(
+            result, device_iterator_distance(first, last));
+      }
+    }
+
   } // namespace detail
 
 } // namespace cu_stl

@@ -20,8 +20,9 @@ The current release includes:
   `minmax_element`, `for_each`, `count`, `count_if`;
 - predicates and comparison: `all_of`, `any_of`, `none_of`, `equal`, `mismatch`.
 
-`accumulate`, `iota`, `inner_product`, and `reduce` are provided by the
-separate `<cu_stl/numeric>` header; see [Numeric algorithms](numeric.md).
+`accumulate`, `iota`, `inner_product`, `reduce`, and the scan algorithms
+`inclusive_scan`/`exclusive_scan` are provided by the separate
+`<cu_stl/numeric>` header; see [Numeric algorithms](numeric.md).
 
 The overloads with a comparator, predicate or binary operation accept the
 corresponding caller-supplied function object. `vector<bool>` proxy iterators
@@ -70,8 +71,9 @@ current device set covers:
 - element queries: `min_element`, `max_element`, `minmax_element`;
 - comparisons: `equal`, `mismatch`.
 
-Device `iota`, `inner_product`, and `reduce` are in `<cu_stl/numeric>`. The scalar
-helpers `min`, `max`, `gcd`, `lcm`, and `midpoint` are host/device callable.
+Device `iota`, `inner_product`, `reduce`, `inclusive_scan`, and
+`exclusive_scan` are in `<cu_stl/numeric>`. The scalar helpers `min`, `max`,
+`gcd`, `lcm`, and `midpoint` are host/device callable.
 
 `copy`, `copy_n`, `copy_if`, `transform`, `fill_n`, and `generate_n` return the
 output end iterator; `for_each` returns the function object; `remove` and
@@ -81,8 +83,9 @@ and `sort`/`stable_sort`/`partial_sort` return `void`.
 Device policies wrap a cooperative-group handle by value, synchronize at
 algorithm entry and exit, and partition the range by group rank. Grid-scope
 collectives require a cooperative launch. Grid reductions, searches, element
-queries, `inner_product`, compaction, and sorting require caller-provided
-scratch through `device_scratch`; the required sizes are documented in
+queries, `inner_product`, scans, compaction, and sorting require
+caller-provided scratch through `device_scratch`; the required sizes are
+documented in
 [Device parallel algorithms](device-algorithms.md).
 
 `sort` and `stable_sort` share a stable bottom-up merge sort that requires
@@ -96,6 +99,7 @@ supported scopes, launch requirements, and collective semantics.
 Device generic algorithms accept forward iterators, `reverse` accepts
 bidirectional iterators, and sorting remains random-access by standard.
 Single-pass input-only and output-only iterators are not supported.
-`accumulate`, `partial_sum`, and `adjacent_difference` remain host-only because
-their serial order is part of the operation contract. Further host algorithm
+`accumulate`, `partial_sum`, and `adjacent_difference` have serial
+`device_single_thread` overloads and reject group policies with a static_assert
+because their order is part of the operation contract. Further host algorithm
 improvements can proceed without changing the device policy model.

@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <vector>
 
 namespace cg = cooperative_groups;
 
@@ -52,6 +53,22 @@ namespace
     __device__ int operator()(int lhs, int rhs) const
     {
       return lhs + rhs;
+    }
+  };
+
+  struct multiply_op
+  {
+    __device__ int operator()(int lhs, int rhs) const
+    {
+      return lhs * rhs;
+    }
+  };
+
+  struct subtract_op
+  {
+    __device__ int operator()(int lhs, int rhs) const
+    {
+      return lhs - rhs;
     }
   };
 
@@ -346,6 +363,93 @@ namespace
       if(block.thread_rank() == 0)
         result[0] = local;
     }
+  }
+
+  template<class Policy>
+  __device__ void write_scan_results(const Policy& policy, int* input,
+                                     int* output, int count)
+  {
+    cu_stl::inclusive_scan(policy, input, input + count, output);
+    cu_stl::inclusive_scan(
+        policy, input, input + count, output + count, add{}, 10);
+    cu_stl::inclusive_scan(
+        policy, input, input + count, output + 2 * count, multiply_op{});
+    cu_stl::inclusive_scan(
+        policy, input, input + count, output + 3 * count, multiply_op{}, 10);
+    cu_stl::exclusive_scan(
+        policy, input, input + count, output + 4 * count, 10);
+    cu_stl::exclusive_scan(
+        policy, input, input + count, output + 5 * count, 10, multiply_op{});
+  }
+
+  __global__ void scan_single_thread_kernel(int* input, int* output,
+                                            int count)
+  {
+    cu_stl::execution::device_single_thread policy{};
+    write_scan_results(policy, input, output, count);
+  }
+
+  __global__ void scan_block_kernel(int* input, int* output, int count)
+  {
+    auto block = cg::this_thread_block();
+    auto policy = cu_stl::execution::device(block);
+    write_scan_results(policy, input, output, count);
+  }
+
+  template<unsigned Size>
+  __global__ void scan_tile_kernel(int* input, int* output, int count)
+  {
+    auto block = cg::this_thread_block();
+    auto tile = cg::tiled_partition<Size>(block);
+    if(block.thread_rank() < Size)
+    {
+      auto policy = cu_stl::execution::device(tile);
+      write_scan_results(policy, input, output, count);
+    }
+  }
+
+  __global__ void scan_coalesced_kernel(int* input, int* output, int count)
+  {
+    auto group = cg::coalesced_threads();
+    auto policy = cu_stl::execution::device(group);
+    write_scan_results(policy, input, output, count);
+  }
+
+  __global__ void scan_grid_kernel(int* input, int* output, int count,
+                                   unsigned long long* scratch)
+  {
+    auto grid = cg::this_grid();
+    auto policy = cu_stl::execution::device_scratch(grid, scratch, 4096);
+    write_scan_results(policy, input, output, count);
+  }
+
+  __global__ void partial_sum_device_kernel(int* input, int* output,
+                                            int* inplace, int count)
+  {
+    cu_stl::execution::device_single_thread policy{};
+    cu_stl::partial_sum(policy, input, input + count, output);
+    cu_stl::partial_sum(
+        policy, input, input + count, output + count, subtract_op{});
+    for(int index = 0; index < count; ++index)
+      inplace[index] = input[index];
+    cu_stl::partial_sum(policy, inplace, inplace + count, inplace);
+  }
+
+  __global__ void serial_numeric_device_kernel(int* input, int* output,
+                                                int* inplace, int count,
+                                                int* results)
+  {
+    cu_stl::execution::device_single_thread policy{};
+    results[0] = cu_stl::accumulate(policy, input, input + count, 0);
+    results[1] = cu_stl::accumulate(
+        policy, input, input + count, 1, multiply_op{});
+    cu_stl::adjacent_difference(policy, input, input + count, output);
+    cu_stl::adjacent_difference(
+        policy, input, input + count, output + count, multiply_op{});
+    for(int index = 0; index < count; ++index)
+      inplace[index] = input[index];
+    cu_stl::adjacent_difference(
+        policy, inplace, inplace + count, inplace);
   }
 
   struct single_thread_maker
@@ -1432,6 +1536,61 @@ namespace
     return cudaGetDeviceCount(&device_count) == cudaSuccess &&
            device_count > 0;
   }
+
+  void verify_scan_output(const int* input, const int* output, int count)
+  {
+    std::vector<int> expected(static_cast<std::size_t>(6 * count));
+    int inclusive_sum = 0;
+    int inclusive_product = 1;
+    for(int index = 0; index < count; ++index)
+    {
+      inclusive_sum += input[index];
+      inclusive_product *= input[index];
+      expected[index] = inclusive_sum;
+      expected[count + index] = 10 + inclusive_sum;
+      expected[2 * count + index] = inclusive_product;
+      expected[3 * count + index] = 10 * inclusive_product;
+    }
+    int exclusive_sum = 0;
+    int exclusive_product = 1;
+    for(int index = 0; index < count; ++index)
+    {
+      expected[4 * count + index] = 10 + exclusive_sum;
+      expected[5 * count + index] = 10 * exclusive_product;
+      exclusive_sum += input[index];
+      exclusive_product *= input[index];
+    }
+    for(int item = 0; item < 6 * count; ++item)
+      EXPECT_EQ(output[item], expected[item]) << "output index " << item;
+  }
+
+  template<class Launch>
+  void run_scan_test(int count, Launch launch)
+  {
+    int* input = nullptr;
+    int* output = nullptr;
+    unsigned long long* scratch = nullptr;
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&input),
+                                count * sizeof(int)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&output),
+                                6 * count * sizeof(int)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&scratch), 4096),
+              cudaSuccess);
+    for(int index = 0; index < count; ++index)
+      input[index] = index + 1;
+    for(int index = 0; index < 6 * count; ++index)
+      output[index] = -1;
+
+    ASSERT_EQ(launch(input, output, scratch), cudaSuccess);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    verify_scan_output(input, output, count);
+
+    cudaFree(input);
+    cudaFree(output);
+    cudaFree(scratch);
+  }
 }
 
 TEST(DeviceAlgorithms, FullMatrixSingleThread)
@@ -2018,5 +2177,181 @@ TEST(DeviceAlgorithms, DeviceContainerIterators)
 
   delete forward_values;
   delete list_values;
+  cudaFree(results);
+}
+
+
+TEST(DeviceAlgorithms, NumericScanSingleThread)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  constexpr int count = 9;
+  run_scan_test(count,
+                [count](int* input, int* output, unsigned long long*) {
+                  scan_single_thread_kernel<<<1, 1>>>(input, output, count);
+                  return cudaGetLastError();
+                });
+}
+
+TEST(DeviceAlgorithms, NumericScanBlockScopes)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  constexpr int count = 9;
+  for(int block_size : {1, 4, 32, 40, 64})
+  {
+    SCOPED_TRACE(block_size);
+    run_scan_test(count,
+                  [block_size, count](int* input, int* output,
+                                      unsigned long long*) {
+                    scan_block_kernel<<<1, block_size>>>(input, output,
+                                                         count);
+                    return cudaGetLastError();
+                  });
+  }
+}
+
+TEST(DeviceAlgorithms, NumericScanTileScopes)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  constexpr int count = 9;
+  run_scan_test(count, [count](int* input, int* output,
+                               unsigned long long*) {
+    scan_tile_kernel<1><<<1, 64>>>(input, output, count);
+    return cudaGetLastError();
+  });
+  run_scan_test(count, [count](int* input, int* output,
+                               unsigned long long*) {
+    scan_tile_kernel<4><<<1, 64>>>(input, output, count);
+    return cudaGetLastError();
+  });
+  run_scan_test(count, [count](int* input, int* output,
+                               unsigned long long*) {
+    scan_tile_kernel<32><<<1, 64>>>(input, output, count);
+    return cudaGetLastError();
+  });
+}
+
+TEST(DeviceAlgorithms, NumericScanCoalescedScopes)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  constexpr int count = 9;
+  for(int block_size : {16, 32})
+  {
+    SCOPED_TRACE(block_size);
+    run_scan_test(count,
+                  [block_size, count](int* input, int* output,
+                                      unsigned long long*) {
+                    scan_coalesced_kernel<<<1, block_size>>>(input, output,
+                                                             count);
+                    return cudaGetLastError();
+                  });
+  }
+}
+
+TEST(DeviceAlgorithms, NumericScanGridScopes)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  if(!cooperative_launch_supported())
+    GTEST_SKIP() << "cooperative launch is not supported";
+  constexpr int count = 9;
+  for(int block_size : {40, 64})
+  {
+    SCOPED_TRACE(block_size);
+    run_scan_test(count,
+                  [block_size, count](int* input, int* output,
+                                      unsigned long long* scratch) {
+                    return cu_stl::launch<cu_stl::execution::grid_scope>(
+                        scan_grid_kernel, dim3(2), dim3(block_size), input,
+                        output, count, scratch);
+                  });
+  }
+}
+
+TEST(DeviceAlgorithms, NumericScanSerialPartialSum)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  constexpr int count = 9;
+  int* input = nullptr;
+  int* output = nullptr;
+  int* inplace = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&input),
+                              count * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&output),
+                              2 * count * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&inplace),
+                              count * sizeof(int)),
+            cudaSuccess);
+  for(int index = 0; index < count; ++index)
+    input[index] = index + 1;
+  for(int index = 0; index < 2 * count; ++index)
+    output[index] = -1;
+
+  partial_sum_device_kernel<<<1, 1>>>(input, output, inplace, count);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+  const int expected[9] = {1, 3, 6, 10, 15, 21, 28, 36, 45};
+  const int expected_subtract[9] = {1, -1, -4, -8, -13, -19, -26, -34, -43};
+  for(int index = 0; index < count; ++index)
+  {
+    EXPECT_EQ(output[index], expected[index]);
+    EXPECT_EQ(output[count + index], expected_subtract[index]);
+    EXPECT_EQ(inplace[index], expected[index]);
+  }
+
+  cudaFree(input);
+  cudaFree(output);
+  cudaFree(inplace);
+}
+
+
+TEST(DeviceAlgorithms, NumericSerialDeviceOperations)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  constexpr int count = 9;
+  int* input = nullptr;
+  int* output = nullptr;
+  int* inplace = nullptr;
+  int* results = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&input),
+                              count * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&output),
+                              2 * count * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&inplace),
+                              count * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&results),
+                              2 * sizeof(int)),
+            cudaSuccess);
+  for(int index = 0; index < count; ++index)
+    input[index] = index + 1;
+
+  serial_numeric_device_kernel<<<1, 1>>>(
+      input, output, inplace, count, results);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+  EXPECT_EQ(results[0], 45);
+  EXPECT_EQ(results[1], 362880);
+  EXPECT_EQ(output[0], 1);
+  for(int index = 1; index < count; ++index)
+  {
+    EXPECT_EQ(output[index], 1);
+    EXPECT_EQ(output[count + index], (index + 1) * index);
+    EXPECT_EQ(inplace[index], 1);
+  }
+  EXPECT_EQ(inplace[0], 1);
+
+  cudaFree(input);
+  cudaFree(output);
+  cudaFree(inplace);
   cudaFree(results);
 }

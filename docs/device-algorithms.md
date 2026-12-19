@@ -98,12 +98,15 @@ comparisons:
 - `equal` returning `bool`;
 - `mismatch` returning the first mismatching pair of iterators.
 
-`iota`, `inner_product`, and `reduce` are available from `<cu_stl/numeric>`
-with policy-first device overloads. Device `inner_product` and `reduce` combine
-per-thread contributions in an unspecified order, matching the parallel
-reduction semantics; the host `accumulate`, `partial_sum`, and
-`adjacent_difference` remain host-only because their order is part of the
-contract.
+`iota`, `inner_product`, `reduce`, `inclusive_scan`, and `exclusive_scan` are
+available from `<cu_stl/numeric>` with policy-first device overloads for all
+group scopes. Device `inner_product` and `reduce` combine per-thread
+contributions in an unspecified order, matching the parallel reduction
+semantics. Device scans define a prefix order but require an associative
+operation. The exact-order `accumulate`, `partial_sum`, and
+`adjacent_difference` functions have serial `device_single_thread` overloads;
+group-policy calls are rejected with a static_assert. Use `reduce` or the scan
+algorithms for parallel execution.
 
 Every participant in the group receives the same returned value. These
 algorithms are available for `device_single_thread`, `thread_block`,
@@ -117,18 +120,34 @@ the supplied buffer is too small. Grid-scope element queries require
 `device_scratch`; `min_element`/`max_element` need `G * sizeof(std::size_t)`
 bytes and `minmax_element` needs `G * 2 * sizeof(std::size_t)` bytes. Grid-scope
 `inner_product` and `reduce` require `G * (sizeof(T) + alignof(T))` bytes as a
-safe bound for their internal optional reduction state.
+safe bound for their internal optional reduction state. Grid-scope scans use
+one optional state per block and require
+`block_count * (sizeof(T) + alignof(T))` bytes as a safe bound.
 
 Block-scope reductions use a fixed internal shared-memory reduction over up to
 32 warps. Tile and coalesced reductions use the cooperative-groups reduction
 primitives. Grid-scope count, predicate, and search reductions use atomics on
 the first caller-provided scratch word; typed reductions and element queries use
 group-sized scratch state, and sorting/compaction use their staging layouts.
+Block scans use cooperative-groups scans within each warp and shared memory for
+the cross-warp offsets; tile and coalesced scans use cooperative-groups scans
+directly. Grid scans scan per-block totals through the caller-provided scratch.
+Device scans require an associative operation, forward input and output
+iterators, and non-overlapping input and output ranges. For group scopes the
+scan value type must be trivially copyable and default constructible.
 
 The scalar helpers `min`, `max`, `gcd`, `lcm`, and `midpoint` are host/device
-callable. `inner_product` and `reduce` have device overloads; `accumulate`,
-`partial_sum`, and `adjacent_difference` remain host-only; see
-[Numeric algorithms](numeric.md).
+callable. `iota`, `inner_product`, `reduce`, `inclusive_scan`, and
+`exclusive_scan` have policy-first device overloads for all group scopes.
+`accumulate`, `partial_sum`, and `adjacent_difference` have serial
+`device_single_thread` overloads only, with group-policy calls rejected by a
+static_assert; see [Numeric algorithms](numeric.md).
+
+Parallel numeric alternatives for the exact-order `device_single_thread`
+operations are `reduce` for `accumulate`, `inclusive_scan`/`exclusive_scan` for
+`partial_sum`, and a composition of a first-element write with a shifted binary
+`transform` for `adjacent_difference`. `adjacent_difference` has no direct
+group-policy overload. See [Numeric algorithms](numeric.md#parallel-alternatives).
 
 ## Collective semantics
 
@@ -233,9 +252,10 @@ invariants, so use them only where the container contract permits it.
 ## Next work
 
 Single-pass input-only and output-only iterators are not supported. Sorting
-remains random-access by standard, and `accumulate`, `partial_sum`, and
-`adjacent_difference` remain host-only because their serial order is part of
-the operation contract. The current release covers element-wise operations,
-replacements/reversal, stable compaction/removal, sorting, reductions,
-predicates, searches/bounds, element queries, comparisons, and device
-`iota`/`inner_product`/`reduce`.
+remains random-access by standard. `accumulate`, `partial_sum`, and
+`adjacent_difference` are available with `device_single_thread` for exact serial
+order; group-policy calls are rejected with a static_assert, and parallel group
+use goes through `reduce` or the scan algorithms. The
+current release covers element-wise operations, replacements/reversal, stable
+compaction/removal, sorting, reductions, scans, predicates, searches/bounds,
+element queries, comparisons, and device `iota`/`inner_product`/`reduce`.

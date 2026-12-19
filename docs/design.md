@@ -35,7 +35,8 @@ are in `detail/cooperative_launch.hpp`. Public headers remain the API facade.
 `<cu_stl/multimap>`, `<cu_stl/multiset>`, `<cu_stl/unordered_multimap>`,
 `<cu_stl/unordered_multiset>`, and `<cu_stl/priority_queue>` also exist as
 non-standard convenience headers. Numeric operations (`accumulate`, `iota`,
-`reduce`) live in `<cu_stl/numeric>`, not in `<cu_stl/algorithm>`; scalar `min`/`max`
+`reduce`, `inclusive_scan`, `exclusive_scan`, and the other numeric functions)
+live in `<cu_stl/numeric>`, not in `<cu_stl/algorithm>`; scalar `min`/`max`
 live in `<cu_stl/algorithm>`, not in `<cu_stl/utility>`. `<cu_stl/execution>`
 and `<cu_stl/cooperative>` are cuSTL device extensions, not standard headers.
 
@@ -322,8 +323,12 @@ searches/bounds (`find`, `find_if`, `find_if_not`, `lower_bound`, `upper_bound`,
 `binary_search`, `equal_range`), comparisons (`equal`, `mismatch`), stable
 compaction (`copy_if`, `remove`, `remove_if`), sorting (`sort`, `stable_sort`,
 `partial_sort`), element queries (`min_element`, `max_element`,
-`minmax_element`), and device `iota`/`inner_product`/`reduce`; see
-[Device parallel algorithms](device-algorithms.md). Grid
+`minmax_element`), and device `iota`/`inner_product`/`reduce`/
+`inclusive_scan`/`exclusive_scan`; see
+[Device parallel algorithms](device-algorithms.md). The exact-order
+`accumulate`, `partial_sum`, and `adjacent_difference` operations have serial
+`device_single_thread` overloads; group-policy calls are rejected by a
+static_assert. Grid
 policies require the cooperative launch helper in `<cu_stl/cooperative>`.
 Grid-scope collectives use the caller-provided opaque `device_scratch` buffer.
 Generic device algorithms accept forward iterators, `reverse` accepts
@@ -455,12 +460,14 @@ headers (`pair`, tuple, iterator traits, hashing), `multimap`/`multiset`,
 `forward_list`, the unordered containers, `bitset`, `string_view`, and
 `vector<bool>`, including host-device coverage. A host algorithm suite
 covers the sorting, searching, mutating, and predicate entry points; a numeric
-suite covers `accumulate`, `iota`, `reduce`, and the numeric extensions from
-`<cu_stl/numeric>`. A device-algorithm suite covers single-thread, block, tile,
+suite covers `accumulate`, `iota`, `reduce`, the scans, and the numeric
+extensions from `<cu_stl/numeric>`. A device-algorithm suite covers single-thread, block, tile,
 coalesced, and grid policies, including collective entry/exit synchronization,
 small power-of-two tile sizes, block/coalesced/grid reductions (grid using
 caller-provided scratch), stable compaction, sorting, element queries,
-`inner_product`, `reduce`, forward and bidirectional iterator coverage, device
+`inner_product`, `reduce`, `inclusive_scan`/`exclusive_scan`, serial
+`accumulate`/`partial_sum`/`adjacent_difference`, forward and bidirectional
+iterator coverage, device
 `forward_list`/`list` iterators, the full algorithm/scope matrix, and the
 cooperative/scope-selected launch helpers. A
 header-structure suite includes only
