@@ -42,11 +42,12 @@ int main()
     values->reserve(static_cast<std::size_t>(thread_count));
 
     push_thread_index<<<block_count, block_size>>>(values.get());
-    if(cudaGetLastError() != cudaSuccess ||
-       cudaDeviceSynchronize() != cudaSuccess)
+    cudaError_t error = cudaGetLastError();
+    if(error == cudaSuccess)
+      error = cudaDeviceSynchronize();
+    if(error != cudaSuccess)
     {
-      std::fprintf(stderr, "kernel failed: %s\n",
-                   cudaGetErrorString(cudaGetLastError()));
+      std::fprintf(stderr, "kernel failed: %s\n", cudaGetErrorString(error));
       ok = false;
     }
     else
@@ -73,9 +74,9 @@ int main()
         }
       }
       if(ok)
-        std::printf("%d threads pushed; sorted range is 0..%d with no gaps "
-                    "or duplicates\n",
-                    thread_count, thread_count - 1);
+        std::printf("%d blocks x %d threads pushed; sorted range is 0..%d "
+                    "with no gaps or duplicates\n",
+                    block_count, block_size, thread_count - 1);
     }
   }
   cu_managed::host::destroyHeap();
