@@ -4,6 +4,11 @@
   <img src="images/cuSTL.png" alt="cuSTL logo" width="512">
 </p>
 
+<p align="center">
+  cuSTL is an independent project and is not affiliated with nVidia or
+  sponsored by nVidia.
+</p>
+
 ## Development status
 
 cuSTL is still in a prototyping and experimental phase. Its API, container
