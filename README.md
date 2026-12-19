@@ -260,35 +260,61 @@ managed memory; a stack object is host-only. `new` on an `Object`-derived class
 uses the managed heap when one is active.
 
 ```cpp
+// Minimal cuSTL example: a managed vector initialized with cu_stl::iota on the
+// host and modified by a CUDA kernel through the same container object.
+
 #include <cu_managed/host.hpp>
 #include <cu_managed/object.cuh>
+
+#include <cu_stl/algorithm>
 #include <cu_stl/vector>
 
 #include <cuda_runtime.h>
 
-__global__ void fill(cu_stl::vector<int>* values)
+#include <cstdio>
+
+__global__ void add_one(cu_stl::vector<int>* values)
 {
-  const int index = blockIdx.x * blockDim.x + threadIdx.x;
+  const int index = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
   if(static_cast<std::size_t>(index) < values->size())
-    (*values)[index] += 1;
+    (*values)[static_cast<std::size_t>(index)] += 1;
 }
 
 int main()
 {
-  cu_managed::host::initHeap(8U * 1024U * 1024U);
-
+  if(!cu_managed::host::available())
   {
-    // Device-visible container object, owned by a managed host_unique_ptr.
-    auto values = cu_managed::make_host_unique<cu_stl::vector<int>>();
-    for(int i = 0; i < 8; ++i)
-      values->push_back(i);
-
-    fill<<<1, 8>>>(values.get());
-    cudaDeviceSynchronize();
+    std::printf("cuSTL example requires a CUDA device with managed memory\n");
+    return 0;
   }
 
-  // All container objects and managed pointers must be gone before this.
+  cu_managed::host::initHeap();
+  bool ok = true;
+  {
+    // The container object itself must be device-accessible when a kernel
+    // receives a pointer to it. make_host_unique constructs it in the managed
+    // heap and owns it; the device may use get() but does not own it.
+    auto values = cu_managed::make_host_unique<cu_stl::vector<int>>();
+    values->resize(8);
+    cu_stl::iota(values->begin(), values->end(), 0);
+
+    add_one<<<1, 8>>>(values.get());
+    if(cudaDeviceSynchronize() != cudaSuccess)
+    {
+      std::fprintf(stderr, "kernel failed: %s\n",
+                   cudaGetErrorString(cudaGetLastError()));
+      ok = false;
+    }
+    else
+    {
+      std::printf("values:");
+      for(int value : *values)
+        std::printf(" %d", value);
+      std::printf("\n");
+    }
+  }
   cu_managed::host::destroyHeap();
+  return ok ? 0 : 1;
 }
 ```
 
