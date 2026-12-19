@@ -2,14 +2,16 @@
 //
 // Copyright (C) 2026 Christian Buchner
 
-// Pinned-stack variant of the vector example. The vector object itself is an
-// automatic local on the cu_managed_main pinned stack, so the kernel accesses
-// its metadata and lock through zero-copy mapped host memory. The element
-// buffer remains managed heap storage. The vector is created and resized on
-// the host, then initialized and modified by a block-scope device kernel.
+// Pinned-stack variant of the vector example. The vector object is an
+// automatic local on the cu_managed_main pinned stack, but the kernel receives
+// only the host-acquired pointers into its managed element buffer. Device-side
+// vector member calls acquire a system-scoped lock, and device atomics to
+// mapped host memory are not supported on all devices. The vector is created
+// and resized on the host, then its elements are initialized and modified by a
+// block-scope device kernel.
 //
-// Caveat: zero-copy access is significantly slower than managed or device
-// memory. Keep zero-copy objects small and avoid using them in hot loops.
+// Caveat: zero-copy host-stack access is significantly slower than managed or
+// device memory. Keep pinned-stack objects small and avoid hot loops.
 
 #define CU_MANAGED_MAIN
 #include <cu_managed/main.cuh>
@@ -25,6 +27,7 @@
 
 #include <cuda_runtime.h>
 
+#include <cstddef>
 #include <cstdio>
 
 namespace cg = cooperative_groups;
@@ -37,12 +40,12 @@ struct increment
   }
 };
 
-__global__ void initialize_and_increment(cu_stl::vector<int>* values)
+__global__ void initialize_and_increment(int* first, int* last)
 {
   auto block = cg::this_thread_block();
   auto policy = cu_stl::execution::device(block);
-  cu_stl::iota(policy, values->begin(), values->end(), 0);
-  cu_stl::for_each(policy, values->begin(), values->end(), increment{});
+  cu_stl::iota(policy, first, last, 0);
+  cu_stl::for_each(policy, first, last, increment{});
 }
 
 int cu_managed_main(int, char**)
@@ -56,14 +59,15 @@ int cu_managed_main(int, char**)
   cu_managed::host::initHeap();
   bool ok = true;
   {
-    // Automatic local on the pinned-stack worker. Under UVA its address is a
-    // valid device address.
+    // Automatic local on the pinned-stack worker. Its metadata and lock are
+    // not touched by the kernel; only the managed element buffer is.
     cu_stl::vector<int> values;
     values.resize(8);
+    int* first = values.data();
+    int* last = first + values.size();
 
-    // One block of eight threads is the natural scope for eight elements.
     cudaError_t error = cu_stl::launch<cu_stl::execution::block_scope>(
-        initialize_and_increment, dim3(1), dim3(8), &values);
+        initialize_and_increment, dim3(1), dim3(8), first, last);
     if(error == cudaSuccess)
       error = cudaDeviceSynchronize();
     if(error != cudaSuccess)

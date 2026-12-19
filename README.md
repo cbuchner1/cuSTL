@@ -202,9 +202,10 @@ The device examples include host-prepared device access, a pinned-stack variant
 of the vector example, a nested-container motif search, a concurrency example
 where 1024 threads append to one vector and the host sorts and verifies the
 result, and the four-scope `gradebook_thread`/`tile`/`block`/`grid` and
-`sieve_thread`/`tile`/`block`/`grid` families. The pinned-stack variant keeps the vector object on a CUDA-mapped host
-stack; GPU access to that object and its lock is significantly slower than
-managed-memory access. See the [examples README](examples/README.md) for the
+`sieve_thread`/`tile`/`block`/`grid` families. The pinned-stack variant keeps
+the vector object on a CUDA-mapped host stack but gives the kernel only the
+managed element pointers, avoiding device-side container locks. See the
+[examples README](examples/README.md) for the
 list, caveats, and run commands. CMake provides separate aggregate targets:
 `cu_stl_examples_host`,
 `cu_stl_examples_device`, and `cu_stl_examples`. The host examples use the
