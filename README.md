@@ -419,6 +419,7 @@ deploys the `main` branch to GitHub Pages. A scheduled job checks external links
 
 - [Published documentation](https://cbuchner1.github.io/cuSTL/)
 - [Design notes and concurrency contract](docs/design.md)
+- [Associative containers and custom keys](docs/associative-containers.md)
 - [Algorithms and device-algorithm future work](docs/algorithms.md)
 - [CUDAManagedHeap integration notes](docs/cudamanagedheap-integration.md)
 - [CUDAManagedHeap 0.6.3 documentation](https://github.com/cbuchner1/CUDAManagedHeap)

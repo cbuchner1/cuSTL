@@ -206,6 +206,10 @@ implemented.
 The key comparator defaults to `cu_stl::less<T>` because standard library
 function objects are not necessarily device-callable without compiler-specific
 help. Custom comparators must be host/device callable and device-compatible.
+The unordered containers likewise use `cu_stl::hash<Key>` and
+`cu_stl::equal_to<Key>` by default and accept custom hash/equality policies. See
+[Associative containers and custom keys](associative-containers.md) for the
+custom-key contracts and examples.
 
 `map` and `set` expose `lower_bound`, `upper_bound`, and `equal_range`; both
 support range `erase` and reverse iteration. The tree operations for these

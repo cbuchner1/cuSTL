@@ -13,6 +13,7 @@ coverage, concurrency behavior, and packaging may change incompatibly. See the r
 :caption: Guides
 
 design
+associative-containers
 algorithms
 cudamanagedheap-integration
 api/index
