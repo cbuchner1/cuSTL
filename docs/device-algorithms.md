@@ -1,0 +1,241 @@
+# Device parallel algorithms
+
+Device algorithms use an explicit execution policy passed as the first argument.
+They are separate from the host-only overloads; a no-policy call remains the
+host API. Generic device algorithms require at least forward iterators and
+forward output iterators. `reverse` requires bidirectional iterators, and
+`sort`, `stable_sort`, and `partial_sort` require random-access iterators.
+Single-pass input-only and output-only iterators are not supported.
+
+```cpp
+#include <cooperative_groups.h>
+#include <cu_stl/algorithm>
+#include <cu_stl/execution>
+
+namespace cg = cooperative_groups;
+
+__global__ void kernel(int* values, int count)
+{
+  auto block = cg::this_thread_block();
+  auto policy = cu_stl::execution::device(block);
+  cu_stl::for_each(policy, values, values + count, [](int& value) { ++value; });
+}
+```
+
+## Policies
+
+- `cu_stl::execution::device_single_thread{}` — one device thread processes the
+  full range. Calling it from multiple threads duplicates the work.
+- `cu_stl::execution::device(group)` — wraps an existing cooperative-group
+  handle in `device_scope<Group>`.
+- `cu_stl::execution::device_scratch(group, buffer, bytes)` — carries the group
+  plus an opaque pointer and byte count for caller-provided device-accessible
+  scratch storage. The required size depends on the algorithm: count, predicate,
+  and search reductions use the first `sizeof(unsigned long long)` bytes, while
+  typed reductions, element queries, compaction, and sorting use larger
+  documented layouts.
+
+The policy supplies `thread_rank()`, `size()`, and `sync()` through its group.
+The current hardware supports `thread_block`, `thread_block_tile<Size>`
+(power-of-two sizes 1, 2, 4, 8, 16, and 32), `coalesced_group`, and
+`grid_group`; all are usable through `device(group)`. A `multi_grid_group`
+policy is not part of the initial support.
+
+A one-thread group skips `group.sync()` and reduction collectives because there
+are no other group participants. It remains an explicit cooperative-group
+policy; it does not silently become `device_single_thread` or change the
+memory scope.
+
+## Algorithm set
+
+The device overloads currently cover element-wise operations:
+
+- `for_each`
+- `copy`, `copy_n`
+- `transform` (unary and binary)
+- `fill`, `fill_n`
+- `generate`, `generate_n`
+- `replace`, `replace_if`
+- `reverse`
+- `copy_if`, `remove`, `remove_if`
+- `sort`, `stable_sort`, `partial_sort`
+
+`copy`, `copy_n`, `copy_if`, `transform`, `fill_n`, and `generate_n` return the
+output end iterator, matching the host overloads. `for_each` returns the
+function object after application. `remove` and `remove_if` return the new end
+iterator. `fill`, `generate`, `replace`, `replace_if`, and `reverse` return
+`void`. The generic algorithms require forward or stronger iterators, while
+the output-taking forms require forward output iterators. They acquire no
+container locks.
+
+Stable compaction uses the `device_single_thread` policy directly, or a
+`device_scratch` policy for parallel scopes. `copy_if` needs prefix-count
+scratch only; `remove`/`remove_if` stage surviving elements in scratch to avoid
+overwriting unread input. For a group of `G` threads and a range of `N`
+elements:
+
+- `copy_if` requires `(G + 1) * sizeof(std::size_t)` bytes;
+- `remove` and `remove_if` require
+  `align_up((G + 1) * sizeof(std::size_t), alignof(T)) + N * sizeof(T)`
+  bytes.
+
+The scratch base must be aligned to at least
+`max(alignof(std::size_t), alignof(T))`. The algorithms trap if the buffer is
+too small or misaligned.
+
+`sort` and `stable_sort` both use a stable bottom-up merge sort and require
+`N * sizeof(T)` bytes of aligned scratch. `partial_sort` currently sorts the
+full range. `device_single_thread` uses an in-place serial stable sort and needs
+no scratch. They also cover collective reductions, predicates, searches, and
+comparisons:
+
+- `count`, `count_if` returning the iterator difference type;
+- `all_of`, `any_of`, `none_of` returning `bool`;
+- `find`, `find_if`, `find_if_not` returning the first matching iterator;
+- `lower_bound`, `upper_bound`, `binary_search`, `equal_range` on sorted ranges;
+- `min_element`, `max_element`, `minmax_element` returning the first matching
+  iterator or pair of iterators;
+- `equal` returning `bool`;
+- `mismatch` returning the first mismatching pair of iterators.
+
+`iota`, `inner_product`, and `reduce` are available from `<cu_stl/numeric>`
+with policy-first device overloads. Device `inner_product` and `reduce` combine
+per-thread contributions in an unspecified order, matching the parallel
+reduction semantics; the host `accumulate`, `partial_sum`, and
+`adjacent_difference` remain host-only because their order is part of the
+contract.
+
+Every participant in the group receives the same returned value. These
+algorithms are available for `device_single_thread`, `thread_block`,
+`thread_block_tile<Size>`, `coalesced_group`, and `grid_group`. Grid-scope
+reductions and searches require `device_scratch(group, buffer, bytes)` and a
+caller-provided scratch buffer in device-accessible memory. The buffer is
+initialized by the algorithm, so it can be reused across sequential collective
+calls, but must not be shared by concurrent groups. Its required size and
+alignment are documented per algorithm; algorithms fail with a device trap when
+the supplied buffer is too small. Grid-scope element queries require
+`device_scratch`; `min_element`/`max_element` need `G * sizeof(std::size_t)`
+bytes and `minmax_element` needs `G * 2 * sizeof(std::size_t)` bytes. Grid-scope
+`inner_product` and `reduce` require `G * (sizeof(T) + alignof(T))` bytes as a
+safe bound for their internal optional reduction state.
+
+Block-scope reductions use a fixed internal shared-memory reduction over up to
+32 warps. Tile and coalesced reductions use the cooperative-groups reduction
+primitives. Grid-scope count, predicate, and search reductions use atomics on
+the first caller-provided scratch word; typed reductions and element queries use
+group-sized scratch state, and sorting/compaction use their staging layouts.
+
+The scalar helpers `min`, `max`, `gcd`, `lcm`, and `midpoint` are host/device
+callable. `inner_product` and `reduce` have device overloads; `accumulate`,
+`partial_sum`, and `adjacent_difference` remain host-only; see
+[Numeric algorithms](numeric.md).
+
+## Collective semantics
+
+- All threads in the cooperative group must call the same algorithm with
+  compatible args.
+- The group synchronizes at algorithm entry and exit, except for a group of
+  size one, where there are no other participants.
+- The range is split into contiguous slices by group rank. If the group is
+  larger than the range, ranks without work still participate in the
+  synchronization.
+- A block, tile, or coalesced policy is scoped to its group. If multiple groups
+  in a grid use the same policy, each group processes the full range unless the
+  caller selects one group or gives the groups disjoint ranges.
+- A grid policy is collective across the entire grid and requires a cooperative
+  launch. Grid reductions and searches additionally require `device_scratch`.
+- Do not mutate the same range concurrently through another host or device
+  thread. Use a phase boundary or external synchronization.
+
+## Launch helpers
+
+`<cu_stl/cooperative>` provides:
+
+```cpp
+int maximum = cu_stl::cooperative_max_blocks(kernel, dim3(256));
+cudaError_t error = cu_stl::launch<cu_stl::execution::grid_scope>(
+    kernel, dim3(blocks), dim3(256), args...);
+```
+
+- `cooperative_max_blocks(kernel, block, dynamic_shared)` returns the maximum
+  cooperative grid size, or zero if cooperative launch is unavailable.
+- `launch<Scope>(kernel, grid, block, args...)` selects ordinary launch for
+  `block_scope`, `coalesced_scope`, and `tile_scope<Size>`, and validated
+  cooperative launch for `grid_scope`.
+- `launch_ex<Scope>(kernel, grid, block, stream, dynamic_shared, args...)`
+  adds explicit stream and shared-memory arguments.
+
+The helper returns `cudaErrorNotSupported` when the device lacks cooperative
+launch and `cudaErrorInvalidConfiguration` when the grid exceeds the
+cooperative occupancy limit. The scope tags are host-side declarations; the
+kernel still creates its own `cooperative_groups` handle and execution policy.
+
+Block, tile, and coalesced policies use ordinary kernel launches. Only grid
+policies require the cooperative launch helper. The scope tags make the launch
+choice explicit on the host side while the kernel still constructs its own
+group:
+
+```cpp
+auto error = cu_stl::launch<cu_stl::execution::grid_scope>(
+    grid_kernel, dim3(2), dim3(64), values, count);
+```
+
+The launch helpers live in `<cu_stl/cooperative>` in namespace `cu_stl`; the
+scope tags and execution policies live in `<cu_stl/execution>` in namespace
+`cu_stl::execution`.
+
+## Device stack size
+
+CUDA kernel launch APIs have no per-launch stack-size parameter, so `launch` and
+`launch_ex` do not change the stack size. The device stack limit is device-wide
+and is raised with the CUDA runtime before launching:
+
+```cpp
+if(cudaDeviceSetLimit(cudaLimitStackSize, 16384) != cudaSuccess)
+{
+  // report the failure
+}
+auto error = cu_stl::launch<cu_stl::execution::grid_scope>(
+    kernel, grid, block, args...);
+```
+
+This affects every kernel on the current device, is not stream-ordered, and
+should be set once during initialization rather than per launch. The current
+value can be queried with `cudaDeviceGetLimit(cudaLimitStackSize, &bytes)`.
+
+Stack overflow is an execution-time fault, not a launch-time error. Because the
+launch helpers return before the kernel runs, they cannot detect it or suggest
+a larger limit. After synchronization, a stack overflow may appear as
+`cudaErrorHardwareStackError` or as a more general fault such as
+`cudaErrorIllegalAddress`; after such a fault the CUDA context is poisoned and
+the process must be terminated. `cudaFuncGetAttributes` exposes local memory
+and register usage but not worst-case call-stack usage. Static stack-frame
+information from the compiler (`ptxas -v`) is useful at build time, but the
+required limit can still depend on runtime call depth.
+
+
+## Iterator categories
+
+Forward iterators are processed in the same contiguous slices as random-access
+iterators. The difference is that the slice position and offset are found by
+traversal rather than constant-time arithmetic, so a forward path pays O(n)
+distance/offset work per participant. The random-access path is unchanged and
+remains the fast path. Forward output iterators are advanced to the matching
+output offset; counted forms return the advanced iterator.
+
+Device containers with forward iterators (`forward_list` and the unordered
+containers) can be used with the forward-capable algorithms. `list`, `map`,
+`set`, and the other bidirectional containers can be used with read-only
+algorithms, and `reverse` accepts their bidirectional iterators. Mutating
+algorithms on ordered associative containers can invalidate container
+invariants, so use them only where the container contract permits it.
+
+## Next work
+
+Single-pass input-only and output-only iterators are not supported. Sorting
+remains random-access by standard, and `accumulate`, `partial_sum`, and
+`adjacent_difference` remain host-only because their serial order is part of
+the operation contract. The current release covers element-wise operations,
+replacements/reversal, stable compaction/removal, sorting, reductions,
+predicates, searches/bounds, element queries, comparisons, and device
+`iota`/`inner_product`/`reduce`.

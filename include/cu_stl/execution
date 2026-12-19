@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/config.hpp"
+
+#include <cstddef>
+
+namespace cu_stl
+{
+  namespace execution
+  {
+    /**
+     * Explicit device-side, single-thread execution policy. This is not the
+     * host execution path and does not acquire container locks.
+     */
+    struct device_single_thread
+    {
+      __host__ __device__ constexpr device_single_thread() noexcept = default;
+    };
+
+    /**
+     * Device execution policy that carries a cooperative-group handle by
+     * value. The group supplies thread_rank(), size(), and sync().
+     */
+    template<class Group>
+    struct device_scope
+    {
+      using group_type = Group;
+
+      Group group;
+
+      __host__ __device__ explicit device_scope(Group value) noexcept
+          : group(value)
+      {
+      }
+    };
+
+    /** Wrap an existing cooperative-group handle in a device policy. */
+    template<class Group>
+    __host__ __device__ device_scope<Group> device(Group group) noexcept
+    {
+      return device_scope<Group>(group);
+    }
+    /**
+     * Device policy for collective operations that need caller-provided scratch
+     * storage. The scratch value is a single unsigned 64-bit slot in
+     * device-accessible memory. It is intended for a grid-wide group.
+     */
+    template<class Group>
+    struct device_scratch_scope
+    {
+      using group_type = Group;
+
+      Group group;
+      void* scratch;
+      std::size_t scratch_size;
+
+      __host__ __device__ device_scratch_scope(
+          Group group_value, void* scratch_value,
+          std::size_t scratch_size_value) noexcept
+          : group(group_value),
+            scratch(scratch_value),
+            scratch_size(scratch_size_value)
+      {
+      }
+    };
+
+    /** Wrap a cooperative-group handle and a reduction scratch slot. */
+    template<class Group>
+    __host__ __device__ device_scratch_scope<Group> device_scratch(
+        Group group, void* scratch, std::size_t scratch_size) noexcept
+    {
+      return device_scratch_scope<Group>(group, scratch, scratch_size);
+    }
+
+    /** Host-side scope tags used to select the correct launch helper. */
+    struct block_scope
+    {
+    };
+
+    struct coalesced_scope
+    {
+    };
+
+    template<unsigned int Size>
+    struct tile_scope
+    {
+    };
+
+    struct grid_scope
+    {
+    };
+  } // namespace execution
+} // namespace cu_stl

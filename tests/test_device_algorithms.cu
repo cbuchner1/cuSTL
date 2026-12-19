@@ -1,0 +1,2022 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#include <cu_stl/algorithm>
+#include <cu_stl/cooperative>
+#include <cu_stl/execution>
+#include <cu_stl/forward_list>
+#include <cu_stl/list>
+#include <cu_stl/numeric>
+
+#include <cooperative_groups.h>
+
+#include <cuda_runtime.h>
+#include <gtest/gtest.h>
+
+#include <cstddef>
+
+namespace cg = cooperative_groups;
+
+namespace
+{
+  struct increment
+  {
+    __device__ void operator()(int& value) const
+    {
+      ++value;
+    }
+  };
+
+  struct counting_increment
+  {
+    int calls = 0;
+
+    __device__ void operator()(int& value)
+    {
+      ++value;
+      ++calls;
+    }
+  };
+
+  struct times_two
+  {
+    __device__ int operator()(int value) const
+    {
+      return value * 2;
+    }
+  };
+
+  struct add
+  {
+    __device__ int operator()(int lhs, int rhs) const
+    {
+      return lhs + rhs;
+    }
+  };
+
+  struct constant_generator
+  {
+    __device__ int operator()() const
+    {
+      return 7;
+    }
+  };
+
+  struct is_even
+  {
+    __device__ bool operator()(int value) const
+    {
+      return (value % 2) == 0;
+    }
+  };
+
+  struct is_positive
+  {
+    __device__ bool operator()(int value) const
+    {
+      return value > 0;
+    }
+  };
+
+  struct is_negative
+  {
+    __device__ bool operator()(int value) const
+    {
+      return value < 0;
+    }
+  };
+
+  struct stable_item
+  {
+    int key;
+    int original;
+  };
+
+  struct stable_item_less
+  {
+    __device__ bool operator()(const stable_item& lhs,
+                               const stable_item& rhs) const
+    {
+      return lhs.key < rhs.key;
+    }
+  };
+
+  struct forward_int_iterator
+  {
+    using iterator_category = cu_stl::forward_iterator_tag;
+    using value_type = int;
+    using difference_type = std::ptrdiff_t;
+    using pointer = int*;
+    using reference = int&;
+
+    int* current = nullptr;
+
+    __host__ __device__ forward_int_iterator() = default;
+    __host__ __device__ explicit forward_int_iterator(int* pointer) noexcept
+        : current(pointer)
+    {
+    }
+
+    __host__ __device__ reference operator*() const { return *current; }
+    __host__ __device__ pointer operator->() const { return current; }
+
+    __host__ __device__ forward_int_iterator& operator++()
+    {
+      ++current;
+      return *this;
+    }
+
+    __host__ __device__ forward_int_iterator operator++(int)
+    {
+      forward_int_iterator copy = *this;
+      ++current;
+      return copy;
+    }
+
+    __host__ __device__ bool operator==(
+        const forward_int_iterator& other) const
+    {
+      return current == other.current;
+    }
+
+    __host__ __device__ bool operator!=(
+        const forward_int_iterator& other) const
+    {
+      return current != other.current;
+    }
+  };
+
+  struct bidirectional_int_iterator
+  {
+    using iterator_category = cu_stl::bidirectional_iterator_tag;
+    using value_type = int;
+    using difference_type = std::ptrdiff_t;
+    using pointer = int*;
+    using reference = int&;
+
+    int* current = nullptr;
+
+    __host__ __device__ bidirectional_int_iterator() = default;
+    __host__ __device__ explicit bidirectional_int_iterator(int* pointer) noexcept
+        : current(pointer)
+    {
+    }
+
+    __host__ __device__ reference operator*() const { return *current; }
+    __host__ __device__ pointer operator->() const { return current; }
+
+    __host__ __device__ bidirectional_int_iterator& operator++()
+    {
+      ++current;
+      return *this;
+    }
+
+    __host__ __device__ bidirectional_int_iterator operator++(int)
+    {
+      bidirectional_int_iterator copy = *this;
+      ++current;
+      return copy;
+    }
+
+    __host__ __device__ bidirectional_int_iterator& operator--()
+    {
+      --current;
+      return *this;
+    }
+
+    __host__ __device__ bidirectional_int_iterator operator--(int)
+    {
+      bidirectional_int_iterator copy = *this;
+      --current;
+      return copy;
+    }
+
+    __host__ __device__ bool operator==(
+        const bidirectional_int_iterator& other) const
+    {
+      return current == other.current;
+    }
+
+    __host__ __device__ bool operator!=(
+        const bidirectional_int_iterator& other) const
+    {
+      return current != other.current;
+    }
+  };
+
+  __global__ void single_thread_kernel(int* input, int* second, int* output,
+                                       int count)
+  {
+    cu_stl::execution::device_single_thread policy{};
+    cu_stl::fill(policy, output, output + count, 0);
+    cu_stl::for_each(policy, input, input + count, increment{});
+    cu_stl::transform(policy, input, input + count, output, times_two{});
+    cu_stl::copy_n(policy, input, 2, output + count - 2);
+    cu_stl::fill_n(policy, input + 1, 2, 99);
+    cu_stl::generate_n(policy, input + 2, 2, constant_generator{});
+    cu_stl::generate(policy, input + 4, input + 5, constant_generator{});
+    cu_stl::copy(policy, input, input + 2, second);
+    cu_stl::transform(policy, input, input + 2, second, output, add{});
+  }
+
+  __global__ void block_kernel(int* input, int* output, int count)
+  {
+    auto block = cg::this_thread_block();
+    auto policy = cu_stl::execution::device(block);
+    cu_stl::for_each(policy, input, input + count, increment{});
+    cu_stl::fill(policy, output, output + count, 0);
+    cu_stl::transform(policy, input, input + count, output, times_two{});
+  }
+
+  __global__ void tile_kernel(int* input, int count)
+  {
+    auto block = cg::this_thread_block();
+    auto tile = cg::tiled_partition<32>(block);
+    if(block.thread_rank() < 32)
+    {
+      auto policy = cu_stl::execution::device(tile);
+      cu_stl::for_each(policy, input, input + count, increment{});
+    }
+  }
+
+  __global__ void grid_kernel(int* input, int count)
+  {
+    auto grid = cg::this_grid();
+    auto policy = cu_stl::execution::device(grid);
+    cu_stl::for_each(policy, input, input + count, increment{});
+  }
+
+  __global__ void coalesced_kernel(int* input, int count)
+  {
+    auto group = cg::coalesced_threads();
+    auto policy = cu_stl::execution::device(group);
+    cu_stl::for_each(policy, input, input + count, increment{});
+  }
+
+  __global__ void block_reduction_kernel(int* input, int count, int* results)
+  {
+    auto block = cg::this_thread_block();
+    auto policy = cu_stl::execution::device(block);
+    const int rank = static_cast<int>(block.thread_rank());
+    int* row = results + rank * 8;
+    row[0] = static_cast<int>(
+        cu_stl::count(policy, input, input + count, 3));
+    row[1] = static_cast<int>(
+        cu_stl::count_if(policy, input, input + count, is_even{}));
+    row[2] = cu_stl::all_of(policy, input, input + count, is_positive{}) ? 1 : 0;
+    row[3] = cu_stl::any_of(policy, input, input + count, is_even{}) ? 1 : 0;
+    row[4] = cu_stl::none_of(policy, input, input + count, is_negative{}) ? 1 : 0;
+    row[5] = static_cast<int>(
+        cu_stl::find(policy, input, input + count, 3) - input);
+    row[6] = static_cast<int>(
+        cu_stl::find_if(policy, input, input + count, is_even{}) - input);
+    row[7] = static_cast<int>(
+        cu_stl::find_if_not(policy, input, input + count, is_even{}) - input);
+  }
+
+  __global__ void single_thread_reduction_kernel(int* input, int count,
+                                                 int* results)
+  {
+    cu_stl::execution::device_single_thread policy{};
+    results[0] = static_cast<int>(
+        cu_stl::count(policy, input, input + count, 3));
+    results[1] = static_cast<int>(
+        cu_stl::count_if(policy, input, input + count, is_even{}));
+    results[2] = cu_stl::all_of(policy, input, input + count, is_positive{}) ? 1 : 0;
+    results[3] = cu_stl::any_of(policy, input, input + count, is_even{}) ? 1 : 0;
+    results[4] = cu_stl::none_of(policy, input, input + count, is_negative{}) ? 1 : 0;
+    results[5] = static_cast<int>(
+        cu_stl::find(policy, input, input + count, 3) - input);
+    results[6] = static_cast<int>(
+        cu_stl::find_if(policy, input, input + count, is_even{}) - input);
+  }
+
+  __global__ void grid_reduction_kernel(int* input, int count,
+                                        unsigned long long* scratch,
+                                        int* results)
+  {
+    auto grid = cg::this_grid();
+    auto policy = cu_stl::execution::device_scratch(
+            grid, scratch, sizeof(unsigned long long));
+    const int rank = static_cast<int>(grid.thread_rank());
+    int* row = results + rank * 8;
+    row[0] = static_cast<int>(
+        cu_stl::count(policy, input, input + count, 3));
+    row[1] = static_cast<int>(
+        cu_stl::count_if(policy, input, input + count, is_even{}));
+    row[2] = cu_stl::all_of(policy, input, input + count, is_positive{}) ? 1 : 0;
+    row[3] = cu_stl::any_of(policy, input, input + count, is_even{}) ? 1 : 0;
+    row[4] = cu_stl::none_of(policy, input, input + count, is_negative{}) ? 1 : 0;
+    row[5] = static_cast<int>(
+        cu_stl::find(policy, input, input + count, 3) - input);
+    row[6] = static_cast<int>(
+        cu_stl::find_if(policy, input, input + count, is_even{}) - input);
+    row[7] = static_cast<int>(
+        cu_stl::find_if_not(policy, input, input + count, is_even{}) - input);
+  }
+
+  __global__ void coalesced_reduction_kernel(int* input, int count,
+                                             int* results)
+  {
+    auto group = cg::coalesced_threads();
+    auto policy = cu_stl::execution::device(group);
+    const int rank = static_cast<int>(group.thread_rank());
+    int* row = results + rank * 3;
+    row[0] = static_cast<int>(
+        cu_stl::count(policy, input, input + count, 3));
+    row[1] = cu_stl::any_of(policy, input, input + count, is_even{}) ? 1 : 0;
+    row[2] = static_cast<int>(
+        cu_stl::find_if(policy, input, input + count, is_even{}) - input);
+  }
+
+  template<unsigned Size>
+  __global__ void tile_size_kernel(int* input, int* output, int count,
+                                   int* result)
+  {
+    auto block = cg::this_thread_block();
+    auto tile = cg::tiled_partition<Size>(block);
+    if(block.thread_rank() < Size)
+    {
+      auto policy = cu_stl::execution::device(tile);
+      cu_stl::fill(policy, output, output + count, 0);
+      cu_stl::for_each(policy, input, input + count, increment{});
+      const int local = static_cast<int>(
+          cu_stl::count(policy, input, input + count, 2));
+      if(block.thread_rank() == 0)
+        result[0] = local;
+    }
+  }
+
+  struct single_thread_maker
+  {
+    __device__ static bool participates()
+    {
+      return true;
+    }
+
+    __device__ static int rank()
+    {
+      return 0;
+    }
+
+    __device__ static cu_stl::execution::device_single_thread make(
+        unsigned long long*)
+    {
+      return cu_stl::execution::device_single_thread{};
+    }
+
+    __device__ static cu_stl::execution::device_single_thread make_scratch(
+        void*, std::size_t)
+    {
+      return cu_stl::execution::device_single_thread{};
+    }
+  };
+
+  struct block_maker
+  {
+    __device__ static bool participates()
+    {
+      return true;
+    }
+
+    __device__ static int rank()
+    {
+      return static_cast<int>(cg::this_thread_block().thread_rank());
+    }
+
+    __device__ static auto make(unsigned long long*)
+    {
+      auto block = cg::this_thread_block();
+      return cu_stl::execution::device(block);
+    }
+
+    __device__ static auto make_scratch(void* scratch, std::size_t bytes)
+    {
+      auto block = cg::this_thread_block();
+      return cu_stl::execution::device_scratch(block, scratch, bytes);
+    }
+  };
+
+  template<unsigned int Size>
+  struct tile_maker
+  {
+    __device__ static bool participates()
+    {
+      return cg::this_thread_block().thread_rank() < Size;
+    }
+
+    __device__ static int rank()
+    {
+      auto block = cg::this_thread_block();
+      auto tile = cg::tiled_partition<Size>(block);
+      return static_cast<int>(tile.thread_rank());
+    }
+
+    __device__ static auto make(unsigned long long*)
+    {
+      auto block = cg::this_thread_block();
+      auto tile = cg::tiled_partition<Size>(block);
+      return cu_stl::execution::device(tile);
+    }
+
+    __device__ static auto make_scratch(void* scratch, std::size_t bytes)
+    {
+      auto block = cg::this_thread_block();
+      auto tile = cg::tiled_partition<Size>(block);
+      return cu_stl::execution::device_scratch(tile, scratch, bytes);
+    }
+  };
+
+  struct coalesced_maker
+  {
+    __device__ static bool participates()
+    {
+      return true;
+    }
+
+    __device__ static int rank()
+    {
+      return static_cast<int>(cg::coalesced_threads().thread_rank());
+    }
+
+    __device__ static auto make(unsigned long long*)
+    {
+      auto group = cg::coalesced_threads();
+      return cu_stl::execution::device(group);
+    }
+
+    __device__ static auto make_scratch(void* scratch, std::size_t bytes)
+    {
+      auto group = cg::coalesced_threads();
+      return cu_stl::execution::device_scratch(group, scratch, bytes);
+    }
+  };
+
+  struct grid_maker
+  {
+    __device__ static bool participates()
+    {
+      return true;
+    }
+
+    __device__ static int rank()
+    {
+      return static_cast<int>(cg::this_grid().thread_rank());
+    }
+
+    __device__ static auto make(unsigned long long* scratch)
+    {
+      auto grid = cg::this_grid();
+      return cu_stl::execution::device_scratch(
+            grid, scratch, 4096);
+    }
+
+    __device__ static auto make_scratch(void* scratch, std::size_t bytes)
+    {
+      auto grid = cg::this_grid();
+      return cu_stl::execution::device_scratch(grid, scratch, bytes);
+    }
+  };
+
+  template<class Policy>
+  __device__ void exercise_all_algorithms(
+      const Policy& policy, int rank, int* input, int* second, int* output,
+      int* values, int* sequence, int* results)
+  {
+    cu_stl::fill(policy, output, output + 8, 0);
+    auto input_range =
+        cu_stl::detail::device_partition_range(policy, input, input + 8);
+    const auto for_each_result = cu_stl::for_each(
+        policy, input, input + 8, counting_increment{});
+    const auto transform_end =
+        cu_stl::transform(policy, input, input + 8, output, times_two{});
+    const auto copy_n_end =
+        cu_stl::copy_n(policy, input, 2, output + 6);
+    const auto fill_n_end = cu_stl::fill_n(policy, input + 1, 2, 99);
+    const auto generate_n_end =
+        cu_stl::generate_n(policy, input + 2, 2, constant_generator{});
+    cu_stl::generate(policy, input + 4, input + 5, constant_generator{});
+    const auto copy_end = cu_stl::copy(policy, input, input + 2, second);
+    const auto binary_transform_end =
+        cu_stl::transform(policy, input, input + 2, second, output, add{});
+
+    int* row = results + rank * 45;
+    row[0] = static_cast<int>(
+        cu_stl::count(policy, values, values + 5, 3));
+    row[1] = static_cast<int>(
+        cu_stl::count_if(policy, values, values + 5, is_even{}));
+    row[2] = cu_stl::all_of(policy, values, values + 5, is_positive{}) ? 1 : 0;
+    row[3] = cu_stl::any_of(policy, values, values + 5, is_even{}) ? 1 : 0;
+    row[4] = cu_stl::none_of(policy, values, values + 5, is_negative{}) ? 1 : 0;
+    row[5] = static_cast<int>(
+        cu_stl::find(policy, values, values + 5, 3) - values);
+    row[6] = static_cast<int>(
+        cu_stl::find_if(policy, values, values + 5, is_even{}) - values);
+    row[7] = static_cast<int>(
+        cu_stl::find_if_not(policy, values, values + 5, is_even{}) - values);
+    row[8] = transform_end == output + 8 ? 1 : 0;
+    row[9] = copy_n_end == output + 8 ? 1 : 0;
+    row[10] = copy_end == second + 2 ? 1 : 0;
+    row[11] = binary_transform_end == output + 2 ? 1 : 0;
+    row[12] = cu_stl::min(3, 7) == 3 ? 1 : 0;
+    row[13] = cu_stl::max(3, 7) == 7 ? 1 : 0;
+    row[14] = cu_stl::gcd(12, 18) == 6 ? 1 : 0;
+    row[15] = cu_stl::lcm(4, 6) == 12 ? 1 : 0;
+    row[16] = cu_stl::midpoint(2, 3) == 2 ? 1 : 0;
+    row[17] = cu_stl::equal(policy, input, input + 8, input) ? 1 : 0;
+    row[18] = cu_stl::equal(policy, input, input + 8, second) ? 1 : 0;
+    const auto self_mismatch =
+        cu_stl::mismatch(policy, input, input + 8, input);
+    row[19] = self_mismatch.first == input + 8 &&
+                      self_mismatch.second == input + 8
+                  ? 1
+                  : 0;
+    const auto second_mismatch =
+        cu_stl::mismatch(policy, input, input + 8, second);
+    row[20] = second_mismatch.first == input + 2 ? 1 : 0;
+    row[21] = second_mismatch.second == second + 2 ? 1 : 0;
+    row[22] = cu_stl::equal(policy, input, input + 8, second,
+                            cu_stl::equal_to<int>())
+                  ? 1
+                  : 0;
+    row[23] = cu_stl::mismatch(policy, input, input + 8, second,
+                               cu_stl::equal_to<int>())
+                          .first == input + 2
+                  ? 1
+                  : 0;
+    row[24] = cu_stl::lower_bound(policy, values, values + 5, 3) ==
+                      values + 2
+                  ? 1
+                  : 0;
+    row[25] = cu_stl::upper_bound(policy, values, values + 5, 3) ==
+                      values + 3
+                  ? 1
+                  : 0;
+    row[26] = cu_stl::binary_search(policy, values, values + 5, 3) ? 1 : 0;
+    const auto equal_bounds =
+        cu_stl::equal_range(policy, values, values + 5, 3);
+    row[27] = equal_bounds.first == values + 2 ? 1 : 0;
+    row[28] = equal_bounds.second == values + 3 ? 1 : 0;
+    row[29] = cu_stl::lower_bound(policy, values, values + 5, 0) == values
+                  ? 1
+                  : 0;
+    row[30] = cu_stl::upper_bound(policy, values, values + 5, 6) ==
+                      values + 5
+                  ? 1
+                  : 0;
+    row[31] = cu_stl::binary_search(policy, values, values + 5, 99) ? 1 : 0;
+    row[32] = cu_stl::lower_bound(policy, values, values + 5, 3,
+                                   cu_stl::less<int>()) == values + 2
+                  ? 1
+                  : 0;
+    row[33] = cu_stl::min_element(policy, values, values + 5) == values
+                  ? 1
+                  : 0;
+    row[34] = cu_stl::max_element(policy, values, values + 5) == values + 4
+                  ? 1
+                  : 0;
+    const auto minmax = cu_stl::minmax_element(policy, values, values + 5);
+    row[35] = minmax.first == values ? 1 : 0;
+    row[36] = minmax.second == values + 4 ? 1 : 0;
+    row[37] = cu_stl::inner_product(
+                  policy, values, values + 5, values, 10) == 65
+                  ? 1
+                  : 0;
+    row[38] = cu_stl::inner_product(
+                  policy, values, values + 5, values, 10, cu_stl::plus<int>(),
+                  cu_stl::multiplies<int>()) == 65
+                  ? 1
+                  : 0;
+    row[39] = fill_n_end == input + 3 ? 1 : 0;
+    row[40] = generate_n_end == input + 4 ? 1 : 0;
+    row[41] = for_each_result.calls ==
+                      static_cast<int>(input_range.second - input_range.first)
+                  ? 1
+                  : 0;
+    row[42] = cu_stl::reduce(policy, values, values + 5, 10) == 25 ? 1 : 0;
+    row[43] = cu_stl::reduce(policy, values, values + 5, 1,
+                             cu_stl::multiplies<int>()) == 120
+                  ? 1
+                  : 0;
+    row[44] = cu_stl::reduce(policy, values, values + 5) == 15 ? 1 : 0;
+
+    cu_stl::replace(policy, values, values + 5, 3, 31);
+    cu_stl::replace_if(policy, values, values + 5, is_even{}, 0);
+    cu_stl::reverse(policy, values, values + 5);
+    cu_stl::iota(policy, sequence, sequence + 8, 10);
+  }
+
+  template<class Maker>
+  __global__ void exercise_kernel(int* input, int* second, int* output,
+                                  int* values, int* sequence, int* results,
+                                  unsigned long long* scratch)
+  {
+    if(!Maker::participates())
+      return;
+    auto policy = Maker::make(scratch);
+    exercise_all_algorithms(policy, Maker::rank(), input, second, output,
+                            values, sequence, results);
+  }
+
+  template<class Policy>
+  __device__ void exercise_compaction(
+      const Policy& policy, int rank, int* copy_input, int* copy_output,
+      int* remove_if_input, int* remove_input, int* results)
+  {
+    const auto copy_end = cu_stl::copy_if(
+        policy, copy_input, copy_input + 6, copy_output, is_even{});
+    const auto remove_if_end = cu_stl::remove_if(
+        policy, remove_if_input, remove_if_input + 6, is_even{});
+    const auto remove_end = cu_stl::remove(
+        policy, remove_input, remove_input + 5, 2);
+
+    int* row = results + rank * 7;
+    row[0] = copy_end == copy_output + 3 ? 1 : 0;
+    row[1] = remove_if_end == remove_if_input + 3 ? 1 : 0;
+    row[2] = remove_end == remove_input + 3 ? 1 : 0;
+    row[3] = cu_stl::count_if(
+                 policy, copy_input, copy_input + 6, is_even{}) == 3
+                 ? 1
+                 : 0;
+    row[4] = cu_stl::find(policy, copy_input, copy_input + 6, 4) ==
+                     copy_input + 3
+                 ? 1
+                 : 0;
+    row[5] = cu_stl::reduce(policy, copy_input, copy_input + 6, 0) == 21
+                 ? 1
+                 : 0;
+    row[6] = cu_stl::min_element(policy, copy_input, copy_input + 6) ==
+                     copy_input
+                 ? 1
+                 : 0;
+  }
+
+  template<class Maker>
+  __global__ void compaction_kernel(
+      int* copy_input, int* copy_output, int* remove_if_input,
+      int* remove_input, int* results, void* scratch,
+      std::size_t scratch_bytes)
+  {
+    if(!Maker::participates())
+      return;
+    auto policy = Maker::make_scratch(scratch, scratch_bytes);
+    exercise_compaction(policy, Maker::rank(), copy_input, copy_output,
+                        remove_if_input, remove_input, results);
+  }
+
+  template<class Maker>
+  __global__ void sort_kernel(int* sort_values, stable_item* stable_values,
+                              int* partial_values, void* scratch,
+                              std::size_t scratch_bytes)
+  {
+    if(!Maker::participates())
+      return;
+    auto policy = Maker::make_scratch(scratch, scratch_bytes);
+    cu_stl::sort(policy, sort_values, sort_values + 8);
+    cu_stl::stable_sort(policy, stable_values, stable_values + 8,
+                        stable_item_less{});
+    cu_stl::partial_sort(policy, partial_values, partial_values + 3,
+                         partial_values + 5);
+  }
+
+  __global__ void element_query_edge_kernel(int* ties, int* results)
+  {
+    auto block = cg::this_thread_block();
+    auto policy = cu_stl::execution::device(block);
+    const auto minimum = cu_stl::min_element(policy, ties, ties + 5);
+    const auto maximum = cu_stl::max_element(policy, ties, ties + 5);
+    const auto minmax = cu_stl::minmax_element(policy, ties, ties + 5);
+    const auto empty_min = cu_stl::min_element(policy, ties, ties);
+    const auto empty_max = cu_stl::max_element(policy, ties, ties);
+    const auto empty_minmax =
+        cu_stl::minmax_element(policy, ties, ties);
+    const int empty_product =
+        cu_stl::inner_product(policy, ties, ties, ties, 10);
+    results[0] = minimum == ties + 1 ? 1 : 0;
+    results[1] = maximum == ties ? 1 : 0;
+    results[2] = minmax.first == ties + 1 ? 1 : 0;
+    results[3] = minmax.second == ties ? 1 : 0;
+    results[4] = empty_min == ties ? 1 : 0;
+    results[5] = empty_max == ties ? 1 : 0;
+    results[6] = empty_minmax.first == ties &&
+                         empty_minmax.second == ties
+                     ? 1
+                     : 0;
+    results[7] = empty_product == 10 ? 1 : 0;
+    results[8] = cu_stl::reduce(policy, ties, ties, 10) == 10 ? 1 : 0;
+  }
+
+  __global__ void forward_iterator_kernel(
+      int* mutate, int* copy_output, int* ordered, int* other,
+      int* compact_input, int* compact_output, int* sequence,
+      int* binary_output, int* mutating, int* results, void* scratch,
+      std::size_t scratch_bytes)
+  {
+    auto block = cg::this_thread_block();
+    auto policy = cu_stl::execution::device(block);
+    auto scratch_policy =
+        cu_stl::execution::device_scratch(block, scratch, scratch_bytes);
+    using It = forward_int_iterator;
+
+    auto mutate_first = It(mutate);
+    auto mutate_last = cu_stl::detail::device_iterator_advance(mutate_first, 8);
+    const auto for_each_result = cu_stl::for_each(
+        policy, mutate_first, mutate_last, counting_increment{});
+    auto mutate_slice = cu_stl::detail::device_partition_range(
+        policy, mutate_first, mutate_last);
+    const auto expected_calls = static_cast<int>(
+        cu_stl::detail::device_iterator_distance(mutate_slice.first,
+                                                 mutate_slice.second));
+    results[0] = for_each_result.calls == expected_calls ? 1 : 0;
+
+    auto copy_first = It(copy_output);
+    auto copy_last = cu_stl::detail::device_iterator_advance(copy_first, 8);
+    const auto transform_end = cu_stl::transform(
+        policy, mutate_first, mutate_last, copy_first, times_two{});
+    results[1] = transform_end == copy_last ? 1 : 0;
+
+    const auto copy_end = cu_stl::copy(
+        policy, mutate_first,
+        cu_stl::detail::device_iterator_advance(mutate_first, 2),
+        cu_stl::detail::device_iterator_advance(copy_first, 6));
+    results[2] = copy_end == copy_last ? 1 : 0;
+
+    const auto copy_n_end = cu_stl::copy_n(
+        policy, mutate_first, 2,
+        cu_stl::detail::device_iterator_advance(copy_first, 4));
+    results[3] = copy_n_end ==
+                         cu_stl::detail::device_iterator_advance(copy_first, 6)
+                     ? 1
+                     : 0;
+
+    const auto fill_n_end = cu_stl::fill_n(
+        policy, cu_stl::detail::device_iterator_advance(copy_first, 2), 2, 99);
+    results[4] = fill_n_end ==
+                         cu_stl::detail::device_iterator_advance(copy_first, 4)
+                     ? 1
+                     : 0;
+
+    const auto generate_n_end = cu_stl::generate_n(
+        policy, copy_first, 2, constant_generator{});
+    results[5] = generate_n_end ==
+                         cu_stl::detail::device_iterator_advance(copy_first, 2)
+                     ? 1
+                     : 0;
+
+    cu_stl::generate(
+        policy, cu_stl::detail::device_iterator_advance(copy_first, 4),
+        cu_stl::detail::device_iterator_advance(copy_first, 5),
+        constant_generator{});
+
+    auto ordered_first = It(ordered);
+    auto ordered_last =
+        cu_stl::detail::device_iterator_advance(ordered_first, 5);
+    auto binary_first = It(binary_output);
+    const auto binary_end = cu_stl::transform(
+        policy, ordered_first,
+        cu_stl::detail::device_iterator_advance(ordered_first, 3),
+        ordered_first, binary_first, add{});
+    results[6] = binary_end ==
+                         cu_stl::detail::device_iterator_advance(binary_first, 3)
+                     ? 1
+                     : 0;
+
+    auto mutating_first = It(mutating);
+    auto mutating_last =
+        cu_stl::detail::device_iterator_advance(mutating_first, 4);
+    cu_stl::replace(policy, mutating_first, mutating_last, 5, 9);
+    cu_stl::replace_if(policy, mutating_first, mutating_last, is_even{}, 0);
+    cu_stl::fill(
+        policy, cu_stl::detail::device_iterator_advance(mutating_first, 2),
+        cu_stl::detail::device_iterator_advance(mutating_first, 3), 7);
+    cu_stl::generate(
+        policy, cu_stl::detail::device_iterator_advance(mutating_first, 3),
+        cu_stl::detail::device_iterator_advance(mutating_first, 4),
+        constant_generator{});
+
+    results[7] = cu_stl::count(
+                     policy, ordered_first, ordered_last, 3) == 1
+                     ? 1
+                     : 0;
+    results[8] = cu_stl::count_if(
+                     policy, ordered_first, ordered_last, is_even{}) == 2
+                     ? 1
+                     : 0;
+    results[9] = cu_stl::all_of(
+                     policy, ordered_first, ordered_last, is_positive{})
+                     ? 1
+                     : 0;
+    results[10] = cu_stl::any_of(
+                      policy, ordered_first, ordered_last, is_even{})
+                      ? 1
+                      : 0;
+    results[11] = cu_stl::none_of(
+                      policy, ordered_first, ordered_last, is_negative{})
+                      ? 1
+                      : 0;
+
+    const auto find_end = cu_stl::find(
+        policy, ordered_first, ordered_last, 4);
+    results[12] = find_end ==
+                          cu_stl::detail::device_iterator_advance(ordered_first,
+                                                                  3)
+                      ? 1
+                      : 0;
+    const auto find_if_end = cu_stl::find_if(
+        policy, ordered_first, ordered_last, is_even{});
+    results[13] = find_if_end ==
+                          cu_stl::detail::device_iterator_advance(ordered_first,
+                                                                  1)
+                      ? 1
+                      : 0;
+    const auto find_if_not_end = cu_stl::find_if_not(
+        policy, ordered_first, ordered_last, is_even{});
+    results[14] = find_if_not_end == ordered_first ? 1 : 0;
+
+    const auto lower = cu_stl::lower_bound(
+        policy, ordered_first, ordered_last, 3);
+    results[15] = lower ==
+                          cu_stl::detail::device_iterator_advance(ordered_first,
+                                                                  2)
+                      ? 1
+                      : 0;
+
+    const auto minimum = cu_stl::min_element(
+        policy, ordered_first, ordered_last);
+    results[16] = minimum == ordered_first ? 1 : 0;
+    const auto maximum = cu_stl::max_element(
+        policy, ordered_first, ordered_last);
+    results[17] = maximum ==
+                          cu_stl::detail::device_iterator_advance(ordered_first,
+                                                                  4)
+                      ? 1
+                      : 0;
+    const auto minmax = cu_stl::minmax_element(
+        policy, ordered_first, ordered_last);
+    results[18] = minmax.first == ordered_first ? 1 : 0;
+    results[19] = minmax.second ==
+                          cu_stl::detail::device_iterator_advance(ordered_first,
+                                                                  4)
+                      ? 1
+                      : 0;
+
+    results[20] = cu_stl::equal(
+                      policy, ordered_first, ordered_last, ordered_first)
+                      ? 1
+                      : 0;
+    auto other_first = It(other);
+    const auto other_mismatch =
+        cu_stl::mismatch(policy, ordered_first, ordered_last, other_first);
+    results[21] = other_mismatch.first ==
+                          cu_stl::detail::device_iterator_advance(ordered_first,
+                                                                  2)
+                      ? 1
+                      : 0;
+    results[22] = other_mismatch.second ==
+                          cu_stl::detail::device_iterator_advance(other_first, 2)
+                      ? 1
+                      : 0;
+    results[23] = cu_stl::equal(policy, ordered_first, ordered_last,
+                                other_first, cu_stl::equal_to<int>())
+                      ? 0
+                      : 1;
+    const auto other_predicate_mismatch = cu_stl::mismatch(
+        policy, ordered_first, ordered_last, other_first,
+        cu_stl::equal_to<int>());
+    results[24] = other_predicate_mismatch.first ==
+                          cu_stl::detail::device_iterator_advance(ordered_first,
+                                                                  2)
+                      ? 1
+                      : 0;
+
+    results[25] = cu_stl::inner_product(
+                      policy, ordered_first, ordered_last, ordered_first, 10) ==
+                          65
+                      ? 1
+                      : 0;
+    results[26] = cu_stl::inner_product(
+                      policy, ordered_first, ordered_last, ordered_first, 10,
+                      cu_stl::plus<int>(), cu_stl::multiplies<int>()) == 65
+                      ? 1
+                      : 0;
+
+    auto sequence_first = It(sequence);
+    cu_stl::iota(
+        policy, sequence_first,
+        cu_stl::detail::device_iterator_advance(sequence_first, 8), 10);
+
+    auto compact_input_first = It(compact_input);
+    auto compact_input_last =
+        cu_stl::detail::device_iterator_advance(compact_input_first, 6);
+    auto compact_output_first = It(compact_output);
+    const auto copy_if_end = cu_stl::copy_if(
+        scratch_policy, compact_input_first, compact_input_last,
+        compact_output_first, is_even{});
+    results[27] = copy_if_end ==
+                          cu_stl::detail::device_iterator_advance(
+                              compact_output_first, 3)
+                      ? 1
+                      : 0;
+    const auto remove_if_end = cu_stl::remove_if(
+        scratch_policy, compact_input_first, compact_input_last, is_even{});
+    results[28] = remove_if_end ==
+                          cu_stl::detail::device_iterator_advance(
+                              compact_input_first, 3)
+                      ? 1
+                      : 0;
+    const auto remove_end = cu_stl::remove(
+        scratch_policy, compact_input_first, remove_if_end, 3);
+    results[29] = remove_end ==
+                          cu_stl::detail::device_iterator_advance(
+                              compact_input_first, 2)
+                      ? 1
+                      : 0;
+    results[30] = cu_stl::reduce(policy, ordered_first, ordered_last, 10) == 25
+                      ? 1
+                      : 0;
+  }
+
+  __global__ void bidirectional_reverse_kernel(int* values, int* results)
+  {
+    auto block = cg::this_thread_block();
+    auto policy = cu_stl::execution::device(block);
+    using It = bidirectional_int_iterator;
+    auto first = It(values);
+    auto last = cu_stl::detail::device_iterator_advance(first, 7);
+    cu_stl::reverse(policy, first, last);
+    results[0] = 1;
+  }
+
+  __global__ void container_iterator_kernel(
+      cu_stl::forward_list<int>* forward_values,
+      cu_stl::list<int>* list_values, int* results)
+  {
+    auto block = cg::this_thread_block();
+    auto policy = cu_stl::execution::device(block);
+    results[0] = cu_stl::count(
+                     policy, forward_values->begin(), forward_values->end(),
+                     2) == 1
+                     ? 1
+                     : 0;
+    results[1] = *cu_stl::min_element(
+                     policy, forward_values->begin(), forward_values->end()) == 1
+                     ? 1
+                     : 0;
+    results[2] = cu_stl::find(
+                     policy, forward_values->begin(), forward_values->end(),
+                     3) != forward_values->end()
+                     ? 1
+                     : 0;
+    cu_stl::reverse(policy, list_values->begin(), list_values->end());
+    results[3] = 1;
+  }
+
+  bool cooperative_launch_supported()
+  {
+    int device = 0;
+    if(cudaGetDevice(&device) != cudaSuccess)
+      return false;
+    int supported = 0;
+    return cudaDeviceGetAttribute(&supported, cudaDevAttrCooperativeLaunch,
+                                  device) == cudaSuccess &&
+           supported != 0;
+  }
+}
+
+TEST(DeviceAlgorithms, SingleThreadElementWise)
+{
+  int device_count = 0;
+  if(cudaGetDeviceCount(&device_count) != cudaSuccess || device_count == 0)
+    GTEST_SKIP() << "no CUDA device";
+
+  int* input = nullptr;
+  int* second = nullptr;
+  int* output = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&input),
+                              8 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&second),
+                              8 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&output),
+                              8 * sizeof(int)),
+            cudaSuccess);
+  for(int index = 0; index < 8; ++index)
+  {
+    input[index] = index;
+    second[index] = (index + 1) * 10;
+    output[index] = -1;
+  }
+
+  single_thread_kernel<<<1, 1>>>(input, second, output, 8);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+  const int expected_input[8] = {1, 99, 7, 7, 7, 6, 7, 8};
+  const int expected_output[8] = {2, 198, 6, 8, 10, 12, 1, 2};
+  for(int index = 0; index < 8; ++index)
+  {
+    EXPECT_EQ(input[index], expected_input[index]);
+    EXPECT_EQ(output[index], expected_output[index]);
+  }
+  EXPECT_EQ(second[0], 1);
+  EXPECT_EQ(second[1], 99);
+
+  cudaFree(input);
+  cudaFree(second);
+  cudaFree(output);
+}
+
+TEST(DeviceAlgorithms, BlockPolicyAndEmptySlices)
+{
+  int device_count = 0;
+  if(cudaGetDeviceCount(&device_count) != cudaSuccess || device_count == 0)
+    GTEST_SKIP() << "no CUDA device";
+
+  int* input = nullptr;
+  int* output = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&input),
+                              5 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&output),
+                              5 * sizeof(int)),
+            cudaSuccess);
+  for(int index = 0; index < 5; ++index)
+  {
+    input[index] = index;
+    output[index] = -1;
+  }
+
+  ASSERT_EQ(cu_stl::launch_ex<cu_stl::execution::block_scope>(
+                block_kernel, dim3(1), dim3(64), 0, 0, input, output, 5),
+            cudaSuccess);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  for(int index = 0; index < 5; ++index)
+  {
+    EXPECT_EQ(input[index], index + 1);
+    EXPECT_EQ(output[index], (index + 1) * 2);
+  }
+
+  cudaFree(input);
+  cudaFree(output);
+}
+
+TEST(DeviceAlgorithms, TilePolicy)
+{
+  int device_count = 0;
+  if(cudaGetDeviceCount(&device_count) != cudaSuccess || device_count == 0)
+    GTEST_SKIP() << "no CUDA device";
+
+  int* input = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&input),
+                              5 * sizeof(int)),
+            cudaSuccess);
+  for(int index = 0; index < 5; ++index)
+    input[index] = index;
+
+  ASSERT_EQ(cu_stl::launch<cu_stl::execution::tile_scope<32>>(
+                tile_kernel, dim3(1), dim3(64), input, 5),
+            cudaSuccess);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  for(int index = 0; index < 5; ++index)
+    EXPECT_EQ(input[index], index + 1);
+
+  cudaFree(input);
+}
+
+TEST(DeviceAlgorithms, CoalescedPolicy)
+{
+  int device_count = 0;
+  if(cudaGetDeviceCount(&device_count) != cudaSuccess || device_count == 0)
+    GTEST_SKIP() << "no CUDA device";
+
+  int* input = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&input),
+                              5 * sizeof(int)),
+            cudaSuccess);
+  for(int index = 0; index < 5; ++index)
+    input[index] = index;
+
+  ASSERT_EQ(cu_stl::launch<cu_stl::execution::coalesced_scope>(
+                coalesced_kernel, dim3(1), dim3(32), input, 5),
+            cudaSuccess);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  for(int index = 0; index < 5; ++index)
+    EXPECT_EQ(input[index], index + 1);
+
+  cudaFree(input);
+}
+
+TEST(DeviceAlgorithms, BlockReductionsAndReturnValues)
+{
+  int device_count = 0;
+  if(cudaGetDeviceCount(&device_count) != cudaSuccess || device_count == 0)
+    GTEST_SKIP() << "no CUDA device";
+
+  constexpr int count = 5;
+  constexpr int threads = 64;
+  int* input = nullptr;
+  int* results = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&input),
+                              count * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&results),
+                              threads * 8 * sizeof(int)),
+            cudaSuccess);
+  for(int index = 0; index < count; ++index)
+    input[index] = index + 1;
+
+  block_reduction_kernel<<<1, threads>>>(input, count, results);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+  const int expected[8] = {1, 2, 1, 1, 1, 2, 1, 0};
+  for(int thread = 0; thread < threads; ++thread)
+  {
+    for(int item = 0; item < 8; ++item)
+      EXPECT_EQ(results[thread * 8 + item], expected[item]);
+  }
+
+  cudaFree(input);
+  cudaFree(results);
+}
+
+TEST(DeviceAlgorithms, SingleThreadReductions)
+{
+  int device_count = 0;
+  if(cudaGetDeviceCount(&device_count) != cudaSuccess || device_count == 0)
+    GTEST_SKIP() << "no CUDA device";
+
+  constexpr int count = 5;
+  int* input = nullptr;
+  int* results = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&input),
+                              count * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&results),
+                              7 * sizeof(int)),
+            cudaSuccess);
+  for(int index = 0; index < count; ++index)
+    input[index] = index + 1;
+
+  single_thread_reduction_kernel<<<1, 1>>>(input, count, results);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+  const int expected[7] = {1, 2, 1, 1, 1, 2, 1};
+  for(int item = 0; item < 7; ++item)
+    EXPECT_EQ(results[item], expected[item]);
+
+  cudaFree(input);
+  cudaFree(results);
+}
+
+TEST(DeviceAlgorithms, CoalescedReductions)
+{
+  int device_count = 0;
+  if(cudaGetDeviceCount(&device_count) != cudaSuccess || device_count == 0)
+    GTEST_SKIP() << "no CUDA device";
+
+  constexpr int count = 5;
+  constexpr int threads = 32;
+  int* input = nullptr;
+  int* results = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&input),
+                              count * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&results),
+                              threads * 3 * sizeof(int)),
+            cudaSuccess);
+  for(int index = 0; index < count; ++index)
+    input[index] = index + 1;
+
+  coalesced_reduction_kernel<<<1, threads>>>(input, count, results);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+  const int expected[3] = {1, 1, 1};
+  for(int thread = 0; thread < threads; ++thread)
+  {
+    for(int item = 0; item < 3; ++item)
+      EXPECT_EQ(results[thread * 3 + item], expected[item]);
+  }
+
+  cudaFree(input);
+  cudaFree(results);
+}
+
+template<unsigned Size>
+void verify_tile_size()
+{
+  constexpr int count = 5;
+  int* input = nullptr;
+  int* output = nullptr;
+  int* result = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&input),
+                              count * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&output),
+                              count * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&result),
+                              sizeof(int)),
+            cudaSuccess);
+  for(int index = 0; index < count; ++index)
+  {
+    input[index] = index + 1;
+    output[index] = -1;
+  }
+  result[0] = -1;
+
+  tile_size_kernel<Size><<<1, 64>>>(input, output, count, result);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  for(int index = 0; index < count; ++index)
+  {
+    EXPECT_EQ(input[index], index + 2);
+    EXPECT_EQ(output[index], 0);
+  }
+  EXPECT_EQ(result[0], 1);
+
+  cudaFree(input);
+  cudaFree(output);
+  cudaFree(result);
+}
+
+TEST(DeviceAlgorithms, SmallerPowerOfTwoTileGroups)
+{
+  int device_count = 0;
+  if(cudaGetDeviceCount(&device_count) != cudaSuccess || device_count == 0)
+    GTEST_SKIP() << "no CUDA device";
+
+  verify_tile_size<1>();
+  verify_tile_size<2>();
+  verify_tile_size<4>();
+  verify_tile_size<8>();
+  verify_tile_size<16>();
+  verify_tile_size<32>();
+}
+
+TEST(DeviceAlgorithms, GridReductionsAndSearches)
+{
+  int device_count = 0;
+  if(cudaGetDeviceCount(&device_count) != cudaSuccess || device_count == 0)
+    GTEST_SKIP() << "no CUDA device";
+  if(!cooperative_launch_supported())
+    GTEST_SKIP() << "cooperative launch is not supported";
+
+  constexpr int count = 5;
+  constexpr int blocks = 2;
+  constexpr int threads = 64;
+  int* input = nullptr;
+  int* results = nullptr;
+  unsigned long long* scratch = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&input),
+                              count * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&results),
+                              blocks * threads * 8 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&scratch),
+                              sizeof(unsigned long long)),
+            cudaSuccess);
+  for(int index = 0; index < count; ++index)
+    input[index] = index + 1;
+
+  ASSERT_EQ(cu_stl::launch<cu_stl::execution::grid_scope>(
+                grid_reduction_kernel, dim3(blocks), dim3(threads), input,
+                count, scratch, results),
+            cudaSuccess);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+  const int expected[8] = {1, 2, 1, 1, 1, 2, 1, 0};
+  for(int thread = 0; thread < blocks * threads; ++thread)
+  {
+    for(int item = 0; item < 8; ++item)
+      EXPECT_EQ(results[thread * 8 + item], expected[item]);
+  }
+
+  cudaFree(input);
+  cudaFree(results);
+  cudaFree(scratch);
+}
+
+TEST(DeviceAlgorithms, GridPolicyAndCooperativeLaunch)
+{
+  int device_count = 0;
+  if(cudaGetDeviceCount(&device_count) != cudaSuccess || device_count == 0)
+    GTEST_SKIP() << "no CUDA device";
+  if(!cooperative_launch_supported())
+    GTEST_SKIP() << "cooperative launch is not supported";
+
+  constexpr int count = 100;
+  int* input = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&input),
+                              count * sizeof(int)),
+            cudaSuccess);
+  for(int index = 0; index < count; ++index)
+    input[index] = index;
+
+  const int maximum_blocks =
+      cu_stl::cooperative_max_blocks(grid_kernel, dim3(64));
+  ASSERT_GT(maximum_blocks, 0);
+
+  ASSERT_EQ(cu_stl::launch<cu_stl::execution::grid_scope>(
+                grid_kernel, dim3(2), dim3(64), input, count),
+            cudaSuccess);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  for(int index = 0; index < count; ++index)
+    EXPECT_EQ(input[index], index + 1);
+
+  ASSERT_EQ(cu_stl::launch_ex<cu_stl::execution::grid_scope>(
+                grid_kernel, dim3(1), dim3(64), 0, 0, input, count),
+            cudaSuccess);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  for(int index = 0; index < count; ++index)
+    EXPECT_EQ(input[index], index + 2);
+
+  const cudaError_t oversized =
+      cu_stl::launch<cu_stl::execution::grid_scope>(
+          grid_kernel, dim3(maximum_blocks + 1), dim3(64), input, count);
+  EXPECT_EQ(oversized, cudaErrorInvalidConfiguration);
+  cudaGetLastError();
+
+  cudaFree(input);
+}
+
+
+namespace
+{
+  template<class Launch>
+  void run_exercise(int result_rows, Launch launch)
+  {
+    int* input = nullptr;
+    int* second = nullptr;
+    int* output = nullptr;
+    int* values = nullptr;
+    int* sequence = nullptr;
+    int* results = nullptr;
+    unsigned long long* scratch = nullptr;
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&input),
+                                8 * sizeof(int)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&second),
+                                8 * sizeof(int)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&output),
+                                8 * sizeof(int)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&values),
+                                5 * sizeof(int)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&sequence),
+                                8 * sizeof(int)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&results),
+                                result_rows * 45 * sizeof(int)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&scratch),
+                                4096),
+              cudaSuccess);
+    for(int index = 0; index < 8; ++index)
+    {
+      input[index] = index;
+      second[index] = (index + 1) * 10;
+      output[index] = -1;
+    }
+    for(int index = 0; index < 5; ++index)
+      values[index] = index + 1;
+    for(int index = 0; index < 8; ++index)
+      sequence[index] = -1;
+    for(int index = 0; index < result_rows * 45; ++index)
+      results[index] = -1;
+    scratch[0] = 0;
+
+    const cudaError_t launch_error =
+        launch(input, second, output, values, sequence, results, scratch);
+    ASSERT_EQ(launch_error, cudaSuccess);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+    const int expected_input[8] = {1, 99, 7, 7, 7, 6, 7, 8};
+    const int expected_output[8] = {2, 198, 6, 8, 10, 12, 1, 2};
+    const int expected_results[45] = {
+        1, 2, 1, 1, 1, 2, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+    for(int index = 0; index < 8; ++index)
+    {
+      EXPECT_EQ(input[index], expected_input[index]);
+      EXPECT_EQ(output[index], expected_output[index]);
+    }
+    EXPECT_EQ(second[0], 1);
+    EXPECT_EQ(second[1], 99);
+    const int expected_values[5] = {5, 0, 31, 0, 1};
+    for(int index = 0; index < 5; ++index)
+      EXPECT_EQ(values[index], expected_values[index]);
+    for(int index = 0; index < 8; ++index)
+      EXPECT_EQ(sequence[index], index + 10);
+    for(int row = 0; row < result_rows; ++row)
+    {
+      for(int item = 0; item < 45; ++item)
+        EXPECT_EQ(results[row * 45 + item], expected_results[item]);
+    }
+
+    cudaFree(input);
+    cudaFree(second);
+    cudaFree(output);
+    cudaFree(values);
+    cudaFree(sequence);
+    cudaFree(results);
+    cudaFree(scratch);
+  }
+
+  bool has_cuda_device()
+  {
+    int device_count = 0;
+    return cudaGetDeviceCount(&device_count) == cudaSuccess &&
+           device_count > 0;
+  }
+}
+
+TEST(DeviceAlgorithms, FullMatrixSingleThread)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  run_exercise(1, [](int* input, int* second, int* output, int* values,
+                     int* sequence, int* results,
+                     unsigned long long* scratch) {
+    return cu_stl::launch<cu_stl::execution::block_scope>(
+        exercise_kernel<single_thread_maker>, dim3(1), dim3(1), input, second,
+        output, values, sequence, results, scratch);
+  });
+}
+
+TEST(DeviceAlgorithms, FullMatrixBlock)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  run_exercise(64, [](int* input, int* second, int* output, int* values,
+                      int* sequence, int* results,
+                      unsigned long long* scratch) {
+    return cu_stl::launch<cu_stl::execution::block_scope>(
+        exercise_kernel<block_maker>, dim3(1), dim3(64), input, second,
+        output, values, sequence, results, scratch);
+  });
+}
+
+template<unsigned int Size>
+void run_tile_matrix()
+{
+  run_exercise(static_cast<int>(Size),
+               [](int* input, int* second, int* output, int* values,
+                  int* sequence, int* results,
+                  unsigned long long* scratch) {
+    return cu_stl::launch<cu_stl::execution::tile_scope<Size>>(
+        exercise_kernel<tile_maker<Size>>, dim3(1), dim3(64), input, second,
+        output, values, sequence, results, scratch);
+  });
+}
+
+TEST(DeviceAlgorithms, FullMatrixTileSizes)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  run_tile_matrix<1>();
+  run_tile_matrix<2>();
+  run_tile_matrix<4>();
+  run_tile_matrix<8>();
+  run_tile_matrix<16>();
+  run_tile_matrix<32>();
+}
+
+TEST(DeviceAlgorithms, FullMatrixCoalesced)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  run_exercise(32, [](int* input, int* second, int* output, int* values,
+                      int* sequence, int* results,
+                      unsigned long long* scratch) {
+    return cu_stl::launch<cu_stl::execution::coalesced_scope>(
+        exercise_kernel<coalesced_maker>, dim3(1), dim3(32), input, second,
+        output, values, sequence, results, scratch);
+  });
+}
+
+TEST(DeviceAlgorithms, FullMatrixGrid)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  if(!cooperative_launch_supported())
+    GTEST_SKIP() << "cooperative launch is not supported";
+  run_exercise(128, [](int* input, int* second, int* output, int* values,
+                       int* sequence, int* results,
+                       unsigned long long* scratch) {
+    return cu_stl::launch<cu_stl::execution::grid_scope>(
+        exercise_kernel<grid_maker>, dim3(2), dim3(64), input, second, output,
+        values, sequence, results, scratch);
+  });
+}
+
+
+namespace
+{
+  template<class Launch>
+  void run_compaction(int result_rows, Launch launch)
+  {
+    constexpr std::size_t scratch_bytes = 4096;
+    int* copy_input = nullptr;
+    int* copy_output = nullptr;
+    int* remove_if_input = nullptr;
+    int* remove_input = nullptr;
+    int* results = nullptr;
+    void* scratch = nullptr;
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&copy_input),
+                                6 * sizeof(int)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&copy_output),
+                                6 * sizeof(int)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&remove_if_input),
+                                6 * sizeof(int)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&remove_input),
+                                5 * sizeof(int)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&results),
+                                result_rows * 7 * sizeof(int)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(&scratch, scratch_bytes), cudaSuccess);
+    for(int index = 0; index < 6; ++index)
+    {
+      copy_input[index] = index + 1;
+      copy_output[index] = -1;
+      remove_if_input[index] = index + 1;
+    }
+    const int remove_values[5] = {1, 2, 3, 2, 4};
+    for(int index = 0; index < 5; ++index)
+      remove_input[index] = remove_values[index];
+    for(int index = 0; index < result_rows * 7; ++index)
+      results[index] = -1;
+
+    const cudaError_t launch_error =
+        launch(copy_input, copy_output, remove_if_input, remove_input,
+               results, scratch, scratch_bytes);
+    ASSERT_EQ(launch_error, cudaSuccess);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+    const int expected_copy[3] = {2, 4, 6};
+    const int expected_remove_if[3] = {1, 3, 5};
+    const int expected_remove[3] = {1, 3, 4};
+    for(int index = 0; index < 3; ++index)
+    {
+      EXPECT_EQ(copy_output[index], expected_copy[index]);
+      EXPECT_EQ(remove_if_input[index], expected_remove_if[index]);
+      EXPECT_EQ(remove_input[index], expected_remove[index]);
+    }
+    for(int row = 0; row < result_rows; ++row)
+    {
+      for(int item = 0; item < 7; ++item)
+        EXPECT_EQ(results[row * 7 + item], 1);
+    }
+
+    cudaFree(copy_input);
+    cudaFree(copy_output);
+    cudaFree(remove_if_input);
+    cudaFree(remove_input);
+    cudaFree(results);
+    cudaFree(scratch);
+  }
+}
+
+TEST(DeviceAlgorithms, CompactionMatrixSingleThread)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  run_compaction(1, [](int* copy_input, int* copy_output, int* remove_if_input,
+                       int* remove_input, int* results, void* scratch,
+                       std::size_t scratch_bytes) {
+    return cu_stl::launch<cu_stl::execution::block_scope>(
+        compaction_kernel<single_thread_maker>, dim3(1), dim3(1), copy_input,
+        copy_output, remove_if_input, remove_input, results, scratch,
+        scratch_bytes);
+  });
+}
+
+TEST(DeviceAlgorithms, CompactionMatrixBlock)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  run_compaction(64, [](int* copy_input, int* copy_output, int* remove_if_input,
+                        int* remove_input, int* results, void* scratch,
+                        std::size_t scratch_bytes) {
+    return cu_stl::launch<cu_stl::execution::block_scope>(
+        compaction_kernel<block_maker>, dim3(1), dim3(64), copy_input,
+        copy_output, remove_if_input, remove_input, results, scratch,
+        scratch_bytes);
+  });
+}
+
+template<unsigned int Size>
+void run_tile_compaction_matrix()
+{
+  run_compaction(static_cast<int>(Size),
+                 [](int* copy_input, int* copy_output, int* remove_if_input,
+                    int* remove_input, int* results, void* scratch,
+                    std::size_t scratch_bytes) {
+    return cu_stl::launch<cu_stl::execution::tile_scope<Size>>(
+        compaction_kernel<tile_maker<Size>>, dim3(1), dim3(64), copy_input,
+        copy_output, remove_if_input, remove_input, results, scratch,
+        scratch_bytes);
+  });
+}
+
+TEST(DeviceAlgorithms, CompactionMatrixTileSizes)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  run_tile_compaction_matrix<1>();
+  run_tile_compaction_matrix<2>();
+  run_tile_compaction_matrix<4>();
+  run_tile_compaction_matrix<8>();
+  run_tile_compaction_matrix<16>();
+  run_tile_compaction_matrix<32>();
+}
+
+TEST(DeviceAlgorithms, CompactionMatrixCoalesced)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  run_compaction(32, [](int* copy_input, int* copy_output, int* remove_if_input,
+                        int* remove_input, int* results, void* scratch,
+                        std::size_t scratch_bytes) {
+    return cu_stl::launch<cu_stl::execution::coalesced_scope>(
+        compaction_kernel<coalesced_maker>, dim3(1), dim3(32), copy_input,
+        copy_output, remove_if_input, remove_input, results, scratch,
+        scratch_bytes);
+  });
+}
+
+TEST(DeviceAlgorithms, CompactionMatrixGrid)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  if(!cooperative_launch_supported())
+    GTEST_SKIP() << "cooperative launch is not supported";
+  run_compaction(128, [](int* copy_input, int* copy_output, int* remove_if_input,
+                         int* remove_input, int* results, void* scratch,
+                         std::size_t scratch_bytes) {
+    return cu_stl::launch<cu_stl::execution::grid_scope>(
+        compaction_kernel<grid_maker>, dim3(2), dim3(64), copy_input,
+        copy_output, remove_if_input, remove_input, results, scratch,
+        scratch_bytes);
+  });
+}
+
+
+namespace
+{
+  template<class Launch>
+  void run_sort(int, Launch launch)
+  {
+    constexpr std::size_t scratch_bytes = 4096;
+    int* sort_values = nullptr;
+    stable_item* stable_values = nullptr;
+    int* partial_values = nullptr;
+    void* scratch = nullptr;
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&sort_values),
+                                8 * sizeof(int)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&stable_values),
+                                8 * sizeof(stable_item)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&partial_values),
+                                5 * sizeof(int)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(&scratch, scratch_bytes), cudaSuccess);
+    const int sort_input[8] = {5, 1, 4, 2, 3, 2, 5, 1};
+    for(int index = 0; index < 8; ++index)
+      sort_values[index] = sort_input[index];
+    const stable_item stable_input[8] = {
+        {2, 0}, {1, 1}, {2, 2}, {1, 3}, {3, 4}, {2, 5}, {1, 6}, {3, 7}};
+    for(int index = 0; index < 8; ++index)
+      stable_values[index] = stable_input[index];
+    const int partial_input[5] = {5, 1, 4, 2, 3};
+    for(int index = 0; index < 5; ++index)
+      partial_values[index] = partial_input[index];
+
+    const cudaError_t launch_error =
+        launch(sort_values, stable_values, partial_values, scratch,
+               scratch_bytes);
+    ASSERT_EQ(launch_error, cudaSuccess);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+    const int expected_sort[8] = {1, 1, 2, 2, 3, 4, 5, 5};
+    for(int index = 0; index < 8; ++index)
+      EXPECT_EQ(sort_values[index], expected_sort[index]);
+    const int expected_keys[8] = {1, 1, 1, 2, 2, 2, 3, 3};
+    const int expected_originals[8] = {1, 3, 6, 0, 2, 5, 4, 7};
+    for(int index = 0; index < 8; ++index)
+    {
+      EXPECT_EQ(stable_values[index].key, expected_keys[index]);
+      EXPECT_EQ(stable_values[index].original, expected_originals[index]);
+    }
+    const int expected_partial[3] = {1, 2, 3};
+    for(int index = 0; index < 3; ++index)
+      EXPECT_EQ(partial_values[index], expected_partial[index]);
+
+    cudaFree(sort_values);
+    cudaFree(stable_values);
+    cudaFree(partial_values);
+    cudaFree(scratch);
+  }
+}
+
+TEST(DeviceAlgorithms, SortMatrixSingleThread)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  run_sort(1, [](int* sort_values, stable_item* stable_values,
+                 int* partial_values, void* scratch,
+                 std::size_t scratch_bytes) {
+    return cu_stl::launch<cu_stl::execution::block_scope>(
+        sort_kernel<single_thread_maker>, dim3(1), dim3(1), sort_values,
+        stable_values, partial_values, scratch, scratch_bytes);
+  });
+}
+
+TEST(DeviceAlgorithms, SortMatrixBlock)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  run_sort(64, [](int* sort_values, stable_item* stable_values,
+                  int* partial_values, void* scratch,
+                  std::size_t scratch_bytes) {
+    return cu_stl::launch<cu_stl::execution::block_scope>(
+        sort_kernel<block_maker>, dim3(1), dim3(64), sort_values,
+        stable_values, partial_values, scratch, scratch_bytes);
+  });
+}
+
+template<unsigned int Size>
+void run_tile_sort_matrix()
+{
+  run_sort(static_cast<int>(Size),
+           [](int* sort_values, stable_item* stable_values,
+              int* partial_values, void* scratch, std::size_t scratch_bytes) {
+    return cu_stl::launch<cu_stl::execution::tile_scope<Size>>(
+        sort_kernel<tile_maker<Size>>, dim3(1), dim3(64), sort_values,
+        stable_values, partial_values, scratch, scratch_bytes);
+  });
+}
+
+TEST(DeviceAlgorithms, SortMatrixTileSizes)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  run_tile_sort_matrix<1>();
+  run_tile_sort_matrix<2>();
+  run_tile_sort_matrix<4>();
+  run_tile_sort_matrix<8>();
+  run_tile_sort_matrix<16>();
+  run_tile_sort_matrix<32>();
+}
+
+TEST(DeviceAlgorithms, SortMatrixCoalesced)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  run_sort(32, [](int* sort_values, stable_item* stable_values,
+                  int* partial_values, void* scratch,
+                  std::size_t scratch_bytes) {
+    return cu_stl::launch<cu_stl::execution::coalesced_scope>(
+        sort_kernel<coalesced_maker>, dim3(1), dim3(32), sort_values,
+        stable_values, partial_values, scratch, scratch_bytes);
+  });
+}
+
+TEST(DeviceAlgorithms, SortMatrixGrid)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  if(!cooperative_launch_supported())
+    GTEST_SKIP() << "cooperative launch is not supported";
+  run_sort(128, [](int* sort_values, stable_item* stable_values,
+                   int* partial_values, void* scratch,
+                   std::size_t scratch_bytes) {
+    return cu_stl::launch<cu_stl::execution::grid_scope>(
+        sort_kernel<grid_maker>, dim3(2), dim3(64), sort_values,
+        stable_values, partial_values, scratch, scratch_bytes);
+  });
+}
+
+
+TEST(DeviceAlgorithms, ElementQueryEdgeCases)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  int* ties = nullptr;
+  int* results = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&ties),
+                              5 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&results),
+                              9 * sizeof(int)),
+            cudaSuccess);
+  const int tie_values[5] = {2, 1, 1, 2, 1};
+  for(int index = 0; index < 5; ++index)
+    ties[index] = tie_values[index];
+  for(int index = 0; index < 9; ++index)
+    results[index] = -1;
+
+  ASSERT_EQ(cu_stl::launch<cu_stl::execution::block_scope>(
+                element_query_edge_kernel, dim3(1), dim3(32), ties, results),
+            cudaSuccess);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  for(int index = 0; index < 9; ++index)
+    EXPECT_EQ(results[index], 1);
+
+  cudaFree(ties);
+  cudaFree(results);
+}
+
+
+TEST(DeviceAlgorithms, ForwardIteratorCoverage)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  constexpr std::size_t scratch_bytes = 4096;
+  int* mutate = nullptr;
+  int* copy_output = nullptr;
+  int* ordered = nullptr;
+  int* other = nullptr;
+  int* compact_input = nullptr;
+  int* compact_output = nullptr;
+  int* sequence = nullptr;
+  int* binary_output = nullptr;
+  int* mutating = nullptr;
+  int* results = nullptr;
+  void* scratch = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&mutate),
+                              8 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&copy_output),
+                              8 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&ordered),
+                              5 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&other),
+                              5 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&compact_input),
+                              6 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&compact_output),
+                              6 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&sequence),
+                              8 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&binary_output),
+                              3 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&mutating),
+                              4 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&results),
+                              31 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(&scratch, scratch_bytes), cudaSuccess);
+
+  for(int index = 0; index < 8; ++index)
+  {
+    mutate[index] = index;
+    copy_output[index] = -1;
+    sequence[index] = -1;
+  }
+  for(int index = 0; index < 5; ++index)
+  {
+    ordered[index] = index + 1;
+    other[index] = index == 2 ? 9 : index + 1;
+  }
+  for(int index = 0; index < 6; ++index)
+  {
+    compact_input[index] = index + 1;
+    compact_output[index] = -1;
+  }
+  for(int index = 0; index < 3; ++index)
+    binary_output[index] = -1;
+  const int mutating_input[4] = {5, 4, 5, 3};
+  for(int index = 0; index < 4; ++index)
+    mutating[index] = mutating_input[index];
+  for(int index = 0; index < 31; ++index)
+    results[index] = -1;
+
+  ASSERT_EQ(cu_stl::launch<cu_stl::execution::block_scope>(
+                forward_iterator_kernel, dim3(1), dim3(32), mutate,
+                copy_output, ordered, other, compact_input, compact_output,
+                sequence, binary_output, mutating, results, scratch,
+                scratch_bytes),
+            cudaSuccess);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+  const int expected_mutate[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+  for(int index = 0; index < 8; ++index)
+    EXPECT_EQ(mutate[index], expected_mutate[index]);
+  const int expected_copy[8] = {7, 7, 99, 99, 7, 2, 1, 2};
+  for(int index = 0; index < 8; ++index)
+    EXPECT_EQ(copy_output[index], expected_copy[index]);
+  const int expected_binary[3] = {2, 4, 6};
+  for(int index = 0; index < 3; ++index)
+    EXPECT_EQ(binary_output[index], expected_binary[index]);
+  const int expected_mutating[4] = {9, 0, 7, 7};
+  for(int index = 0; index < 4; ++index)
+    EXPECT_EQ(mutating[index], expected_mutating[index]);
+  for(int index = 0; index < 8; ++index)
+    EXPECT_EQ(sequence[index], index + 10);
+  const int expected_compact_output[3] = {2, 4, 6};
+  for(int index = 0; index < 3; ++index)
+    EXPECT_EQ(compact_output[index], expected_compact_output[index]);
+  const int expected_compact_input[2] = {1, 5};
+  for(int index = 0; index < 2; ++index)
+    EXPECT_EQ(compact_input[index], expected_compact_input[index]);
+  for(int index = 0; index < 31; ++index)
+    EXPECT_EQ(results[index], 1) << "check index " << index;
+
+  cudaFree(mutate);
+  cudaFree(copy_output);
+  cudaFree(ordered);
+  cudaFree(other);
+  cudaFree(compact_input);
+  cudaFree(compact_output);
+  cudaFree(sequence);
+  cudaFree(binary_output);
+  cudaFree(mutating);
+  cudaFree(results);
+  cudaFree(scratch);
+}
+
+
+TEST(DeviceAlgorithms, BidirectionalReverseCoverage)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  int* values = nullptr;
+  int* results = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&values),
+                              7 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&results),
+                              sizeof(int)),
+            cudaSuccess);
+  for(int index = 0; index < 7; ++index)
+    values[index] = index + 1;
+  results[0] = -1;
+
+  ASSERT_EQ(cu_stl::launch<cu_stl::execution::block_scope>(
+                bidirectional_reverse_kernel, dim3(1), dim3(32), values,
+                results),
+            cudaSuccess);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  for(int index = 0; index < 7; ++index)
+    EXPECT_EQ(values[index], 7 - index);
+  EXPECT_EQ(results[0], 1);
+
+  cudaFree(values);
+  cudaFree(results);
+}
+
+TEST(DeviceAlgorithms, DeviceContainerIterators)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  auto* forward_values = new cu_stl::forward_list<int>();
+  auto* list_values = new cu_stl::list<int>();
+  forward_values->push_front(3);
+  forward_values->push_front(2);
+  forward_values->push_front(1);
+  for(int value = 1; value <= 4; ++value)
+    list_values->push_back(value);
+
+  int* results = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&results),
+                              4 * sizeof(int)),
+            cudaSuccess);
+  for(int index = 0; index < 4; ++index)
+    results[index] = -1;
+
+  ASSERT_EQ(cu_stl::launch<cu_stl::execution::block_scope>(
+                container_iterator_kernel, dim3(1), dim3(32), forward_values,
+                list_values, results),
+            cudaSuccess);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  for(int index = 0; index < 4; ++index)
+    EXPECT_EQ(results[index], 1) << "check index " << index;
+
+  int expected_value = 4;
+  for(int value : *list_values)
+    EXPECT_EQ(value, expected_value--);
+  int expected_forward = 1;
+  for(int value : *forward_values)
+    EXPECT_EQ(value, expected_forward++);
+
+  delete forward_values;
+  delete list_values;
+  cudaFree(results);
+}

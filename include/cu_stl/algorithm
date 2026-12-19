@@ -4,10 +4,11 @@
 
 #pragma once
 
-// Host-only algorithm subset. Device algorithms are deliberately deferred
-// until a safe execution-scope model is defined; see docs/algorithms.md.
+// Host algorithm subset plus explicit device overloads. Device execution
+// policies are documented in docs/device-algorithms.md.
 
 #include "detail/config.hpp"
+#include "detail/device_algorithm.hpp"
 #include "detail/utility.hpp"
 #include "functional"
 #include "utility"
@@ -50,26 +51,26 @@ namespace cu_stl
     }
   } // namespace detail
 
-  /** \defgroup cu_stl_algorithms Host-only algorithms
-   * \brief Host-only algorithm subset.
+  /** \defgroup cu_stl_algorithms Host algorithms
+   * \brief Host algorithm overloads.
    *
-   * These algorithms operate on iterators and do not acquire container locks.
-   * Device algorithms are deferred until the execution-scope model is defined;
-   * see docs/algorithms.md for the current scope and future direction.
+   * Host overloads operate on iterators and do not acquire container locks.
+   * Policy-first device overloads are documented in
+   * cu_stl_device_algorithms and in docs/device-algorithms.md.
    *
    * @{
    */
 
   /** \brief Return the smaller of two values. */
   template<class T>
-  __host__ constexpr const T& min(const T& lhs, const T& rhs)
+  __host__ __device__ constexpr const T& min(const T& lhs, const T& rhs)
   {
     return rhs < lhs ? rhs : lhs;
   }
 
   /** \brief Return the larger of two values. */
   template<class T>
-  __host__ constexpr const T& max(const T& lhs, const T& rhs)
+  __host__ __device__ constexpr const T& max(const T& lhs, const T& rhs)
   {
     return lhs < rhs ? rhs : lhs;
   }
@@ -605,6 +606,1080 @@ namespace cu_stl
   {
     using value_type = typename iterator_traits<RandomIt>::value_type;
     cu_stl::partial_sort(first, middle, last, less<value_type>());
+  }
+
+  /** @} */
+
+  /** \defgroup cu_stl_device_algorithms Device parallel algorithms
+   * \brief Explicit cooperative-group device algorithms.
+   *
+   * These overloads take a device execution policy as their first argument and
+   * are callable only from device code. They partition a range by group rank,
+   * synchronize the group at entry and exit, and never acquire a container
+   * lock. Generic algorithms require forward iterators, reverse requires
+   * bidirectional iterators, and sorting requires random-access iterators.
+   * Some algorithms require caller-provided scratch storage. Callers must
+   * arrange a phase boundary or external lock when another thread mutates the
+   * input range.
+   *
+   * @{
+   */
+
+  /** \brief Apply a function to each element across the group. */
+  template<class Policy, class RandomIt, class Function, enable_if_t<detail::is_device_policy<
+           remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ Function for_each(const Policy& policy, RandomIt first,
+                               RandomIt last, Function function)
+  {
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    for(auto iterator = range.first; iterator != range.second; ++iterator)
+      function(*iterator);
+    detail::device_policy_sync(policy);
+    return function;
+  }
+
+  /** \brief Copy a range across the group. */
+  template<class Policy, class RandomIt, class OutputIt, enable_if_t<detail::is_device_policy<
+           remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ OutputIt copy(const Policy& policy, RandomIt first, RandomIt last,
+                           OutputIt result)
+  {
+    static_assert(detail::is_forward_iterator<OutputIt>::value,
+                  "device copy requires a forward output iterator");
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    auto output = detail::device_iterator_advance(
+        result, detail::device_iterator_offset(first, range.first));
+    for(auto iterator = range.first; iterator != range.second;
+        ++iterator, ++output)
+      *output = *iterator;
+    detail::device_policy_sync(policy);
+    return detail::device_iterator_advance(
+        result, detail::device_iterator_distance(first, last));
+  }
+
+  /** \brief Copy a counted range across the group. */
+  template<class Policy, class RandomIt, class Size, class OutputIt, enable_if_t<detail::is_device_policy<
+           remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ OutputIt copy_n(const Policy& policy, RandomIt first, Size count,
+                             OutputIt result)
+  {
+    static_assert(detail::is_forward_iterator<OutputIt>::value,
+                  "device copy_n requires a forward output iterator");
+    detail::device_policy_sync(policy);
+    if(count > 0)
+    {
+      auto last =
+          detail::device_iterator_advance(first,
+                                          static_cast<std::size_t>(count));
+      auto range = detail::device_partition_range(policy, first, last);
+      auto output = detail::device_iterator_advance(
+          result, detail::device_iterator_offset(first, range.first));
+      for(auto iterator = range.first; iterator != range.second;
+          ++iterator, ++output)
+        *output = *iterator;
+    }
+    detail::device_policy_sync(policy);
+    return detail::device_iterator_advance(
+        result, static_cast<std::size_t>(count));
+  }
+
+  /** \brief Assign a value to each element across the group. */
+  template<class Policy, class RandomIt, class T, enable_if_t<detail::is_device_policy<
+           remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ void fill(const Policy& policy, RandomIt first, RandomIt last,
+                       const T& value)
+  {
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    for(auto iterator = range.first; iterator != range.second; ++iterator)
+      *iterator = value;
+    detail::device_policy_sync(policy);
+  }
+
+  /** \brief Assign a value to a counted range across the group. */
+  template<class Policy, class RandomIt, class Size, class T, enable_if_t<detail::is_device_policy<
+           remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ RandomIt fill_n(const Policy& policy, RandomIt first,
+                             Size count, const T& value)
+  {
+    detail::device_policy_sync(policy);
+    if(count > 0)
+    {
+      auto last =
+          detail::device_iterator_advance(first,
+                                          static_cast<std::size_t>(count));
+      auto range = detail::device_partition_range(policy, first, last);
+      for(auto iterator = range.first; iterator != range.second; ++iterator)
+        *iterator = value;
+    }
+    detail::device_policy_sync(policy);
+    return detail::device_iterator_advance(
+        first, static_cast<std::size_t>(count));
+  }
+
+  /** \brief Assign generated values across the group. */
+  template<class Policy, class RandomIt, class Generator, enable_if_t<detail::is_device_policy<
+           remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ void generate(const Policy& policy, RandomIt first,
+                           RandomIt last, Generator generator)
+  {
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    for(auto iterator = range.first; iterator != range.second; ++iterator)
+      *iterator = generator();
+    detail::device_policy_sync(policy);
+  }
+
+  /** \brief Assign generated values to a counted range across the group. */
+  template<class Policy, class RandomIt, class Size, class Generator, enable_if_t<detail::is_device_policy<
+           remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ RandomIt generate_n(const Policy& policy, RandomIt first,
+                                 Size count, Generator generator)
+  {
+    detail::device_policy_sync(policy);
+    if(count > 0)
+    {
+      auto last =
+          detail::device_iterator_advance(first,
+                                          static_cast<std::size_t>(count));
+      auto range = detail::device_partition_range(policy, first, last);
+      for(auto iterator = range.first; iterator != range.second; ++iterator)
+        *iterator = generator();
+    }
+    detail::device_policy_sync(policy);
+    return detail::device_iterator_advance(
+        first, static_cast<std::size_t>(count));
+  }
+
+  /** \brief Transform a range with a unary operation across the group. */
+  template<class Policy, class RandomIt, class OutputIt,
+           class UnaryOperation, enable_if_t<detail::is_device_policy<
+           remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ OutputIt transform(const Policy& policy, RandomIt first,
+                                RandomIt last, OutputIt result,
+                                UnaryOperation operation)
+  {
+    static_assert(detail::is_forward_iterator<OutputIt>::value,
+                  "device transform requires a forward output iterator");
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    auto output = detail::device_iterator_advance(
+        result, detail::device_iterator_offset(first, range.first));
+    for(auto iterator = range.first; iterator != range.second;
+        ++iterator, ++output)
+      *output = operation(*iterator);
+    detail::device_policy_sync(policy);
+    return detail::device_iterator_advance(
+        result, detail::device_iterator_distance(first, last));
+  }
+
+  /** \brief Transform two ranges with a binary operation across the group. */
+  template<class Policy, class RandomIt1, class RandomIt2, class OutputIt,
+           class BinaryOperation, enable_if_t<detail::is_device_policy<
+           remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ OutputIt transform(const Policy& policy, RandomIt1 first1,
+                                RandomIt1 last1, RandomIt2 first2,
+                                OutputIt result, BinaryOperation operation)
+  {
+    static_assert(detail::is_forward_iterator<OutputIt>::value,
+                  "device transform requires a forward output iterator");
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first1, last1);
+    const std::size_t offset =
+        detail::device_iterator_offset(first1, range.first);
+    auto input = detail::device_iterator_advance(first2, offset);
+    auto output = detail::device_iterator_advance(result, offset);
+    for(auto iterator = range.first; iterator != range.second;
+        ++iterator, ++input, ++output)
+      *output = operation(*iterator, *input);
+    detail::device_policy_sync(policy);
+    return detail::device_iterator_advance(
+        result, detail::device_iterator_distance(first1, last1));
+  }
+
+  /** \brief Count equal elements across the group. */
+  template<class Policy, class RandomIt, class T,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ typename iterator_traits<RandomIt>::difference_type count(
+      const Policy& policy, RandomIt first, RandomIt last, const T& value)
+  {
+    using difference_type =
+        typename iterator_traits<RandomIt>::difference_type;
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    difference_type local = 0;
+    for(auto iterator = range.first; iterator != range.second; ++iterator)
+    {
+      if(*iterator == value)
+        ++local;
+    }
+    auto result = detail::device_reduce(
+        policy, local, cu_stl::plus<difference_type>());
+    detail::device_policy_sync(policy);
+    return result;
+  }
+
+  /** \brief Count elements satisfying a predicate across the group. */
+  template<class Policy, class RandomIt, class Predicate,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ typename iterator_traits<RandomIt>::difference_type count_if(
+      const Policy& policy, RandomIt first, RandomIt last,
+      Predicate predicate)
+  {
+    using difference_type =
+        typename iterator_traits<RandomIt>::difference_type;
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    difference_type local = 0;
+    for(auto iterator = range.first; iterator != range.second; ++iterator)
+    {
+      if(predicate(*iterator))
+        ++local;
+    }
+    auto result = detail::device_reduce(
+        policy, local, cu_stl::plus<difference_type>());
+    detail::device_policy_sync(policy);
+    return result;
+  }
+
+  /** \brief Test whether every element satisfies a predicate. */
+  template<class Policy, class RandomIt, class Predicate,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ bool all_of(const Policy& policy, RandomIt first,
+                         RandomIt last, Predicate predicate)
+  {
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    bool local = true;
+    for(auto iterator = range.first; iterator != range.second; ++iterator)
+    {
+      if(!predicate(*iterator))
+      {
+        local = false;
+        break;
+      }
+    }
+    const bool result = detail::device_reduce(
+        policy, local, cu_stl::logical_and<bool>());
+    detail::device_policy_sync(policy);
+    return result;
+  }
+
+  /** \brief Test whether any element satisfies a predicate. */
+  template<class Policy, class RandomIt, class Predicate,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ bool any_of(const Policy& policy, RandomIt first,
+                         RandomIt last, Predicate predicate)
+  {
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    bool local = false;
+    for(auto iterator = range.first; iterator != range.second; ++iterator)
+    {
+      if(predicate(*iterator))
+      {
+        local = true;
+        break;
+      }
+    }
+    const bool result = detail::device_reduce(
+        policy, local, cu_stl::logical_or<bool>());
+    detail::device_policy_sync(policy);
+    return result;
+  }
+
+  /** \brief Test whether no element satisfies a predicate. */
+  template<class Policy, class RandomIt, class Predicate,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ bool none_of(const Policy& policy, RandomIt first,
+                          RandomIt last, Predicate predicate)
+  {
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    bool local = true;
+    for(auto iterator = range.first; iterator != range.second; ++iterator)
+    {
+      if(predicate(*iterator))
+      {
+        local = false;
+        break;
+      }
+    }
+    const bool result = detail::device_reduce(
+        policy, local, cu_stl::logical_and<bool>());
+    detail::device_policy_sync(policy);
+    return result;
+  }
+
+  /** \brief Find the first matching element across the group. */
+  template<class Policy, class RandomIt, class T,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ RandomIt find(const Policy& policy, RandomIt first,
+                           RandomIt last, const T& value)
+  {
+    using difference_type =
+        typename iterator_traits<RandomIt>::difference_type;
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    const std::size_t count = detail::device_iterator_distance(first, last);
+    const std::size_t missing = count;
+    std::size_t local = missing;
+    for(auto iterator = range.first; iterator != range.second; ++iterator)
+    {
+      if(*iterator == value)
+      {
+        local = detail::device_iterator_offset(first, iterator);
+        break;
+      }
+    }
+    const std::size_t result = detail::device_reduce(
+        policy, local, detail::device_min_size());
+    detail::device_policy_sync(policy);
+    if(result == missing)
+      return last;
+    return detail::device_iterator_advance(first, result);
+  }
+
+  /** \brief Find the first element satisfying a predicate. */
+  template<class Policy, class RandomIt, class Predicate,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ RandomIt find_if(const Policy& policy, RandomIt first,
+                              RandomIt last, Predicate predicate)
+  {
+    using difference_type =
+        typename iterator_traits<RandomIt>::difference_type;
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    const std::size_t count = detail::device_iterator_distance(first, last);
+    const std::size_t missing = count;
+    std::size_t local = missing;
+    for(auto iterator = range.first; iterator != range.second; ++iterator)
+    {
+      if(predicate(*iterator))
+      {
+        local = detail::device_iterator_offset(first, iterator);
+        break;
+      }
+    }
+    const std::size_t result = detail::device_reduce(
+        policy, local, detail::device_min_size());
+    detail::device_policy_sync(policy);
+    if(result == missing)
+      return last;
+    return detail::device_iterator_advance(first, result);
+  }
+
+  /** \brief Find the first element not satisfying a predicate. */
+  template<class Policy, class RandomIt, class Predicate,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ RandomIt find_if_not(const Policy& policy, RandomIt first,
+                                  RandomIt last, Predicate predicate)
+  {
+    using difference_type =
+        typename iterator_traits<RandomIt>::difference_type;
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    const std::size_t count = detail::device_iterator_distance(first, last);
+    const std::size_t missing = count;
+    std::size_t local = missing;
+    for(auto iterator = range.first; iterator != range.second; ++iterator)
+    {
+      if(!predicate(*iterator))
+      {
+        local = detail::device_iterator_offset(first, iterator);
+        break;
+      }
+    }
+    const std::size_t result = detail::device_reduce(
+        policy, local, detail::device_min_size());
+    detail::device_policy_sync(policy);
+    if(result == missing)
+      return last;
+    return detail::device_iterator_advance(first, result);
+  }
+
+  /** \brief Replace matching values across the group. */
+  template<class Policy, class RandomIt, class T,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ void replace(const Policy& policy, RandomIt first, RandomIt last,
+                          const T& old_value, const T& new_value)
+  {
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    for(auto iterator = range.first; iterator != range.second; ++iterator)
+    {
+      if(*iterator == old_value)
+        *iterator = new_value;
+    }
+    detail::device_policy_sync(policy);
+  }
+
+  /** \brief Replace matching values across the group using a predicate. */
+  template<class Policy, class RandomIt, class Predicate, class T,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ void replace_if(const Policy& policy, RandomIt first,
+                             RandomIt last, Predicate predicate,
+                             const T& new_value)
+  {
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    for(auto iterator = range.first; iterator != range.second; ++iterator)
+    {
+      if(predicate(*iterator))
+        *iterator = new_value;
+    }
+    detail::device_policy_sync(policy);
+  }
+
+  /** \brief Reverse a range across the group. */
+  template<class Policy, class BidirectionalIt,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ void reverse(const Policy& policy, BidirectionalIt first,
+                          BidirectionalIt last)
+  {
+    static_assert(detail::is_bidirectional_iterator<BidirectionalIt>::value,
+                  "device reverse requires bidirectional iterators");
+    detail::device_policy_sync(policy);
+    using difference_type =
+        typename iterator_traits<BidirectionalIt>::difference_type;
+    const std::size_t count =
+        detail::device_iterator_distance(first, last);
+    const std::size_t pair_count = count / 2;
+    const std::size_t group_size = detail::device_policy_size(policy);
+    const std::size_t rank = detail::device_policy_rank(policy);
+    if(group_size > 0 && pair_count > 0)
+    {
+      const std::size_t chunk =
+          (pair_count + group_size - 1) / group_size;
+      std::size_t begin = rank * chunk;
+      if(begin > pair_count)
+        begin = pair_count;
+      std::size_t end = begin + chunk;
+      if(end > pair_count)
+        end = pair_count;
+      if(begin < end)
+      {
+        auto left = detail::device_iterator_advance(first, begin);
+        auto right = last;
+        cu_stl::advance(
+            right, -static_cast<difference_type>(begin + 1));
+        for(std::size_t index = begin; index < end; ++index)
+        {
+          cu_stl::swap(*left, *right);
+          ++left;
+          --right;
+        }
+      }
+    }
+    detail::device_policy_sync(policy);
+  }
+
+  /** \brief Find the first mismatching pair across the group. */
+  template<class Policy, class RandomIt1, class RandomIt2,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ cu_stl::pair<RandomIt1, RandomIt2> mismatch(
+      const Policy& policy, RandomIt1 first1, RandomIt1 last1,
+      RandomIt2 first2)
+  {
+    static_assert(detail::is_forward_iterator<RandomIt1>::value &&
+                      detail::is_forward_iterator<RandomIt2>::value,
+                  "device mismatch requires forward iterators");
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first1, last1);
+    const std::size_t count =
+        detail::device_iterator_distance(first1, last1);
+    const std::size_t missing = count;
+    const std::size_t slice_offset =
+        detail::device_iterator_offset(first1, range.first);
+    auto second = detail::device_iterator_advance(first2, slice_offset);
+    std::size_t position = slice_offset;
+    std::size_t local = missing;
+    for(auto iterator = range.first; iterator != range.second;
+        ++iterator, ++second, ++position)
+    {
+      if(!(*iterator == *second))
+      {
+        local = position;
+        break;
+      }
+    }
+    const std::size_t result = detail::device_reduce(
+        policy, local, detail::device_min_size());
+    detail::device_policy_sync(policy);
+    if(result == missing)
+      return cu_stl::make_pair(
+          last1, detail::device_iterator_advance(first2, count));
+    return cu_stl::make_pair(
+        detail::device_iterator_advance(first1, result),
+        detail::device_iterator_advance(first2, result));
+  }
+
+  /** \brief Find the first mismatching pair under a predicate. */
+  template<class Policy, class RandomIt1, class RandomIt2, class Predicate,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ cu_stl::pair<RandomIt1, RandomIt2> mismatch(
+      const Policy& policy, RandomIt1 first1, RandomIt1 last1,
+      RandomIt2 first2, Predicate predicate)
+  {
+    static_assert(detail::is_forward_iterator<RandomIt1>::value &&
+                      detail::is_forward_iterator<RandomIt2>::value,
+                  "device mismatch requires forward iterators");
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first1, last1);
+    const std::size_t count =
+        detail::device_iterator_distance(first1, last1);
+    const std::size_t missing = count;
+    const std::size_t slice_offset =
+        detail::device_iterator_offset(first1, range.first);
+    auto second = detail::device_iterator_advance(first2, slice_offset);
+    std::size_t position = slice_offset;
+    std::size_t local = missing;
+    for(auto iterator = range.first; iterator != range.second;
+        ++iterator, ++second, ++position)
+    {
+      if(!predicate(*iterator, *second))
+      {
+        local = position;
+        break;
+      }
+    }
+    const std::size_t result = detail::device_reduce(
+        policy, local, detail::device_min_size());
+    detail::device_policy_sync(policy);
+    if(result == missing)
+      return cu_stl::make_pair(
+          last1, detail::device_iterator_advance(first2, count));
+    return cu_stl::make_pair(
+        detail::device_iterator_advance(first1, result),
+        detail::device_iterator_advance(first2, result));
+  }
+
+  /** \brief Test two ranges for equality across the group. */
+  template<class Policy, class RandomIt1, class RandomIt2,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ bool equal(const Policy& policy, RandomIt1 first1,
+                        RandomIt1 last1, RandomIt2 first2)
+  {
+    return mismatch(policy, first1, last1, first2).first == last1;
+  }
+
+  /** \brief Test two ranges for equality under a predicate. */
+  template<class Policy, class RandomIt1, class RandomIt2, class Predicate,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ bool equal(const Policy& policy, RandomIt1 first1,
+                        RandomIt1 last1, RandomIt2 first2,
+                        Predicate predicate)
+  {
+    return mismatch(policy, first1, last1, first2, predicate).first == last1;
+  }
+
+  /** \brief Find the first element not less than a value. */
+  template<class Policy, class RandomIt, class T, class Compare,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ RandomIt lower_bound(const Policy& policy, RandomIt first,
+                                  RandomIt last, const T& value,
+                                  Compare compare)
+  {
+    using difference_type =
+        typename iterator_traits<RandomIt>::difference_type;
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    const std::size_t count = detail::device_iterator_distance(first, last);
+    const std::size_t missing = count;
+    std::size_t local = missing;
+    for(auto iterator = range.first; iterator != range.second; ++iterator)
+    {
+      if(!compare(*iterator, value))
+      {
+        local = detail::device_iterator_offset(first, iterator);
+        break;
+      }
+    }
+    const std::size_t result = detail::device_reduce(
+        policy, local, detail::device_min_size());
+    detail::device_policy_sync(policy);
+    if(result == missing)
+      return last;
+    return detail::device_iterator_advance(first, result);
+  }
+
+  /** \brief Find the first element not less than a value. */
+  template<class Policy, class RandomIt, class T,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ RandomIt lower_bound(const Policy& policy, RandomIt first,
+                                  RandomIt last, const T& value)
+  {
+    using value_type = typename iterator_traits<RandomIt>::value_type;
+    return lower_bound(policy, first, last, value, less<value_type>());
+  }
+
+  /** \brief Find the first element greater than a value. */
+  template<class Policy, class RandomIt, class T, class Compare,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ RandomIt upper_bound(const Policy& policy, RandomIt first,
+                                  RandomIt last, const T& value,
+                                  Compare compare)
+  {
+    using difference_type =
+        typename iterator_traits<RandomIt>::difference_type;
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    const std::size_t count = detail::device_iterator_distance(first, last);
+    const std::size_t missing = count;
+    std::size_t local = missing;
+    for(auto iterator = range.first; iterator != range.second; ++iterator)
+    {
+      if(compare(value, *iterator))
+      {
+        local = detail::device_iterator_offset(first, iterator);
+        break;
+      }
+    }
+    const std::size_t result = detail::device_reduce(
+        policy, local, detail::device_min_size());
+    detail::device_policy_sync(policy);
+    if(result == missing)
+      return last;
+    return detail::device_iterator_advance(first, result);
+  }
+
+  /** \brief Find the first element greater than a value. */
+  template<class Policy, class RandomIt, class T,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ RandomIt upper_bound(const Policy& policy, RandomIt first,
+                                  RandomIt last, const T& value)
+  {
+    using value_type = typename iterator_traits<RandomIt>::value_type;
+    return upper_bound(policy, first, last, value, less<value_type>());
+  }
+
+  /** \brief Search a sorted range for a value. */
+  template<class Policy, class RandomIt, class T, class Compare,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ bool binary_search(const Policy& policy, RandomIt first,
+                                RandomIt last, const T& value,
+                                Compare compare)
+  {
+    auto found = lower_bound(policy, first, last, value, compare);
+    return found != last && !compare(value, *found);
+  }
+
+  /** \brief Search a sorted range for a value. */
+  template<class Policy, class RandomIt, class T,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ bool binary_search(const Policy& policy, RandomIt first,
+                                RandomIt last, const T& value)
+  {
+    using value_type = typename iterator_traits<RandomIt>::value_type;
+    return binary_search(policy, first, last, value, less<value_type>());
+  }
+
+  /** \brief Return the equal-value range of a sorted range. */
+  template<class Policy, class RandomIt, class T, class Compare,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ cu_stl::pair<RandomIt, RandomIt> equal_range(
+      const Policy& policy, RandomIt first, RandomIt last, const T& value,
+      Compare compare)
+  {
+    return cu_stl::make_pair(
+        lower_bound(policy, first, last, value, compare),
+        upper_bound(policy, first, last, value, compare));
+  }
+
+  /** \brief Return the equal-value range of a sorted range. */
+  template<class Policy, class RandomIt, class T,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ cu_stl::pair<RandomIt, RandomIt> equal_range(
+      const Policy& policy, RandomIt first, RandomIt last, const T& value)
+  {
+    using value_type = typename iterator_traits<RandomIt>::value_type;
+    return equal_range(policy, first, last, value, less<value_type>());
+  }
+
+  /** \brief Copy matching elements across the group with stable output order. */
+  template<class Policy, class RandomIt, class OutputIt, class Predicate,
+           enable_if_t<detail::is_compaction_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ OutputIt copy_if(const Policy& policy, RandomIt first,
+                              RandomIt last, OutputIt result,
+                              Predicate predicate)
+  {
+    static_assert(detail::is_forward_iterator<OutputIt>::value,
+                  "device copy_if requires a forward output iterator");
+    using policy_type = remove_cvref_t<Policy>;
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    if constexpr(is_same<policy_type,
+                         execution::device_single_thread>::value)
+    {
+      auto output = result;
+      for(auto iterator = range.first; iterator != range.second; ++iterator)
+      {
+        if(predicate(*iterator))
+        {
+          *output = *iterator;
+          ++output;
+        }
+      }
+      detail::device_policy_sync(policy);
+      return output;
+    }
+    else
+    {
+      const std::size_t group_size = detail::device_policy_size(policy);
+      std::size_t local = 0;
+      for(auto iterator = range.first; iterator != range.second; ++iterator)
+      {
+        if(predicate(*iterator))
+          ++local;
+      }
+      const auto prefix =
+          detail::device_exclusive_prefix(policy, group_size, local);
+      auto output =
+          detail::device_iterator_advance(result, prefix.first);
+      for(auto iterator = range.first; iterator != range.second; ++iterator)
+      {
+        if(predicate(*iterator))
+        {
+          *output = *iterator;
+          ++output;
+        }
+      }
+      detail::device_policy_sync(policy);
+      return detail::device_iterator_advance(result, prefix.second);
+    }
+  }
+
+  /** \brief Remove matching elements across the group while preserving order. */
+  template<class Policy, class RandomIt, class Predicate,
+           enable_if_t<detail::is_compaction_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ RandomIt remove_if(const Policy& policy, RandomIt first,
+                                RandomIt last, Predicate predicate)
+  {
+    using policy_type = remove_cvref_t<Policy>;
+    using value_type = typename iterator_traits<RandomIt>::value_type;
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    if constexpr(is_same<policy_type,
+                         execution::device_single_thread>::value)
+    {
+      auto output = first;
+      for(auto iterator = range.first; iterator != range.second; ++iterator)
+      {
+        if(!predicate(*iterator))
+        {
+          *output = *iterator;
+          ++output;
+        }
+      }
+      detail::device_policy_sync(policy);
+      return output;
+    }
+    else
+    {
+      const std::size_t group_size = detail::device_policy_size(policy);
+      const std::size_t count = detail::device_iterator_distance(first, last);
+      std::size_t local = 0;
+      for(auto iterator = range.first; iterator != range.second; ++iterator)
+      {
+        if(!predicate(*iterator))
+          ++local;
+      }
+      const auto prefix =
+          detail::device_exclusive_prefix(policy, group_size, local);
+      value_type* staging =
+          detail::device_scratch_staging<value_type>(
+              policy, group_size, count);
+      auto output = staging + prefix.first;
+      for(auto iterator = range.first; iterator != range.second; ++iterator)
+      {
+        if(!predicate(*iterator))
+        {
+          *output = *iterator;
+          ++output;
+        }
+      }
+      detail::device_policy_sync(policy);
+      auto staging_end = staging + prefix.second;
+      auto copy_range = detail::device_partition_range(
+          policy, staging, staging_end);
+      auto destination = detail::device_iterator_advance(
+          first, detail::device_iterator_offset(staging, copy_range.first));
+      for(auto iterator = copy_range.first; iterator != copy_range.second;
+          ++iterator, ++destination)
+        *destination = *iterator;
+      detail::device_policy_sync(policy);
+      return detail::device_iterator_advance(first, prefix.second);
+    }
+  }
+
+  /** \brief Remove a value across the group while preserving order. */
+  template<class Policy, class RandomIt, class T,
+           enable_if_t<detail::is_compaction_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ RandomIt remove(const Policy& policy, RandomIt first,
+                             RandomIt last, const T& value)
+  {
+    return remove_if(policy, first, last,
+                     detail::device_equal_to_value<T>{value});
+  }
+
+  /** \brief Sort a range with a comparator using a stable merge sort. */
+  template<class Policy, class RandomIt, class Compare,
+           enable_if_t<detail::is_sort_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ void sort(const Policy& policy, RandomIt first, RandomIt last,
+                       Compare compare)
+  {
+    static_assert(detail::is_random_access_iterator<RandomIt>::value,
+                  "device sort requires random-access iterators");
+    detail::device_policy_sync(policy);
+    detail::device_sort_impl(policy, first, last, compare);
+    detail::device_policy_sync(policy);
+  }
+
+  /** \brief Sort a range with a comparator using a stable merge sort. */
+  template<class Policy, class RandomIt,
+           enable_if_t<detail::is_sort_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ void sort(const Policy& policy, RandomIt first, RandomIt last)
+  {
+    using value_type = typename iterator_traits<RandomIt>::value_type;
+    sort(policy, first, last, less<value_type>());
+  }
+
+  /** \brief Stably sort a range with a comparator. */
+  template<class Policy, class RandomIt, class Compare,
+           enable_if_t<detail::is_sort_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ void stable_sort(const Policy& policy, RandomIt first,
+                              RandomIt last, Compare compare)
+  {
+    static_assert(detail::is_random_access_iterator<RandomIt>::value,
+                  "device stable_sort requires random-access iterators");
+    detail::device_policy_sync(policy);
+    detail::device_sort_impl(policy, first, last, compare);
+    detail::device_policy_sync(policy);
+  }
+
+  /** \brief Stably sort a range. */
+  template<class Policy, class RandomIt,
+           enable_if_t<detail::is_sort_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ void stable_sort(const Policy& policy, RandomIt first,
+                              RandomIt last)
+  {
+    using value_type = typename iterator_traits<RandomIt>::value_type;
+    stable_sort(policy, first, last, less<value_type>());
+  }
+
+  /** \brief Partially sort a range with a comparator. */
+  template<class Policy, class RandomIt, class Compare,
+           enable_if_t<detail::is_sort_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ void partial_sort(const Policy& policy, RandomIt first,
+                               RandomIt middle, RandomIt last,
+                               Compare compare)
+  {
+    static_assert(detail::is_random_access_iterator<RandomIt>::value,
+                  "device partial_sort requires random-access iterators");
+    (void)middle;
+    sort(policy, first, last, compare);
+  }
+
+  /** \brief Partially sort a range. */
+  template<class Policy, class RandomIt,
+           enable_if_t<detail::is_sort_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ void partial_sort(const Policy& policy, RandomIt first,
+                               RandomIt middle, RandomIt last)
+  {
+    using value_type = typename iterator_traits<RandomIt>::value_type;
+    partial_sort(policy, first, middle, last, less<value_type>());
+  }
+
+  /** \brief Find the first minimum element in a range. */
+  template<class Policy, class RandomIt, class Compare,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ RandomIt min_element(const Policy& policy, RandomIt first,
+                                  RandomIt last, Compare compare)
+  {
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    const std::size_t count = detail::device_iterator_distance(first, last);
+    const std::size_t missing = count;
+    std::size_t local = missing;
+    auto local_best = range.first;
+    bool has_best = false;
+    std::size_t position =
+        detail::device_iterator_offset(first, range.first);
+    for(auto iterator = range.first; iterator != range.second;
+        ++iterator, ++position)
+    {
+      if(!has_best || compare(*iterator, *local_best))
+      {
+        has_best = true;
+        local_best = iterator;
+        local = position;
+      }
+    }
+    std::size_t result = detail::device_reduce_generic(
+        policy, local, detail::device_min_index_op<RandomIt, Compare>{
+                           first, compare, missing});
+    detail::device_policy_sync(policy);
+    if(result == missing)
+      return last;
+    return detail::device_iterator_advance(first, result);
+  }
+
+  /** \brief Find the first minimum element in a range. */
+  template<class Policy, class RandomIt,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ RandomIt min_element(const Policy& policy, RandomIt first,
+                                  RandomIt last)
+  {
+    using value_type = typename iterator_traits<RandomIt>::value_type;
+    return min_element(policy, first, last, less<value_type>());
+  }
+
+  /** \brief Find the first maximum element in a range. */
+  template<class Policy, class RandomIt, class Compare,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ RandomIt max_element(const Policy& policy, RandomIt first,
+                                  RandomIt last, Compare compare)
+  {
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    const std::size_t count = detail::device_iterator_distance(first, last);
+    const std::size_t missing = count;
+    std::size_t local = missing;
+    auto local_best = range.first;
+    bool has_best = false;
+    std::size_t position =
+        detail::device_iterator_offset(first, range.first);
+    for(auto iterator = range.first; iterator != range.second;
+        ++iterator, ++position)
+    {
+      if(!has_best || compare(*local_best, *iterator))
+      {
+        has_best = true;
+        local_best = iterator;
+        local = position;
+      }
+    }
+    std::size_t result = detail::device_reduce_generic(
+        policy, local, detail::device_max_index_op<RandomIt, Compare>{
+                           first, compare, missing});
+    detail::device_policy_sync(policy);
+    if(result == missing)
+      return last;
+    return detail::device_iterator_advance(first, result);
+  }
+
+  /** \brief Find the first maximum element in a range. */
+  template<class Policy, class RandomIt,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ RandomIt max_element(const Policy& policy, RandomIt first,
+                                  RandomIt last)
+  {
+    using value_type = typename iterator_traits<RandomIt>::value_type;
+    return max_element(policy, first, last, less<value_type>());
+  }
+
+  /** \brief Find the first minimum and maximum elements in a range. */
+  template<class Policy, class RandomIt, class Compare,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ cu_stl::pair<RandomIt, RandomIt> minmax_element(
+      const Policy& policy, RandomIt first, RandomIt last, Compare compare)
+  {
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    const std::size_t count = detail::device_iterator_distance(first, last);
+    const std::size_t missing = count;
+    std::size_t local_min = missing;
+    std::size_t local_max = missing;
+    auto min_best = range.first;
+    auto max_best = range.first;
+    bool has_best = false;
+    std::size_t position =
+        detail::device_iterator_offset(first, range.first);
+    for(auto iterator = range.first; iterator != range.second;
+        ++iterator, ++position)
+    {
+      if(!has_best)
+      {
+        has_best = true;
+        min_best = iterator;
+        max_best = iterator;
+        local_min = position;
+        local_max = position;
+      }
+      else
+      {
+        if(compare(*iterator, *min_best))
+        {
+          min_best = iterator;
+          local_min = position;
+        }
+        if(compare(*max_best, *iterator))
+        {
+          max_best = iterator;
+          local_max = position;
+        }
+      }
+    }
+    const auto result = detail::device_reduce_generic(
+        policy, detail::device_minmax_index{local_min, local_max},
+        detail::device_minmax_index_op<RandomIt, Compare>{
+            first, compare, missing});
+    detail::device_policy_sync(policy);
+    if(result.minimum == missing || result.maximum == missing)
+      return cu_stl::make_pair(last, last);
+    return cu_stl::make_pair(
+        detail::device_iterator_advance(first, result.minimum),
+        detail::device_iterator_advance(first, result.maximum));
+  }
+
+  /** \brief Find the first minimum and maximum elements in a range. */
+  template<class Policy, class RandomIt,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ cu_stl::pair<RandomIt, RandomIt> minmax_element(
+      const Policy& policy, RandomIt first, RandomIt last)
+  {
+    using value_type = typename iterator_traits<RandomIt>::value_type;
+    return minmax_element(policy, first, last, less<value_type>());
   }
 
   /** @} */

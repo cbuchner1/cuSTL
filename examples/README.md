@@ -42,15 +42,23 @@ Every source file is under 100 lines.
 
 | Example | Concepts |
 |---|---|
-| [device/vector.cu](device/vector.cu) | a device-visible `vector` initialized with `iota` on the host and modified by a kernel |
-| [device/vector_pinned_stack.cu](device/vector_pinned_stack.cu) | a `vector` object on the `cu_managed_main` zero-copy pinned stack, modified by a kernel |
-| [device/motif_search.cu](device/motif_search.cu) | a nested `vector<vector<string>>` genome searched on the device for a DNA motif; results returned in a `vector<Hit>` |
+| [device/vector.cu](device/vector.cu) | a host-created device-visible `vector` initialized and modified by a block-scope device kernel |
+| [device/vector_pinned_stack.cu](device/vector_pinned_stack.cu) | a host-created `vector` object on the `cu_managed_main` zero-copy pinned stack, initialized and modified by a block-scope kernel |
+| [device/motif_search.cu](device/motif_search.cu) | a nested `vector<vector<string>>` genome searched with thread-scope `find_if`; results returned in a `vector<Hit>` |
+| [device/gradebook_thread.cu](device/gradebook_thread.cu) | batched gradebook: many small cohorts, one single-thread policy per cohort |
+| [device/gradebook_tile.cu](device/gradebook_tile.cu) | batched gradebook: one 8-lane tile per cohort, four cohorts per block |
+| [device/gradebook_block.cu](device/gradebook_block.cu) | batched gradebook: one 64-thread block per larger cohort |
+| [device/gradebook_grid.cu](device/gradebook_grid.cu) | batched gradebook: one cooperative grid per large cohort |
+| [device/sieve_thread.cu](device/sieve_thread.cu) | batched segmented sieve: many small segments, one single-thread policy per segment |
+| [device/sieve_tile.cu](device/sieve_tile.cu) | batched segmented sieve: one 8-lane tile per segment, four segments per block |
+| [device/sieve_block.cu](device/sieve_block.cu) | batched segmented sieve: one 64-thread block per larger segment |
+| [device/sieve_grid.cu](device/sieve_grid.cu) | batched segmented sieve: one cooperative grid per large segment |
 
 ## Device concurrency
 
 | Example | Concepts |
 |---|---|
-| [device/concurrent_push_back.cu](device/concurrent_push_back.cu) | 4×256 CUDA threads call `push_back` concurrently; the host sorts and verifies `0..1023` |
+| [device/concurrent_push_back.cu](device/concurrent_push_back.cu) | 4×256 CUDA threads call `push_back` concurrently through the launch helper; the host sorts and verifies `0..1023` |
 
 **Zero-copy caveat:** the pinned-stack example places the vector object and its
 lock on the CUDA-mapped host stack. GPU accesses to those fields go over
@@ -58,11 +66,15 @@ PCIe/NVLink and are significantly slower than managed or device-memory access.
 The vector's element storage still lives in managed memory. Do not use the
 pinned stack for large or frequently accessed objects.
 
-The host examples use the host-only algorithm and numeric facilities from
-`<cu_stl/algorithm>` and `<cu_stl/numeric>`. Device
-algorithms are deferred; the design direction is described in
-[the algorithm notes](../docs/algorithms.md#future-work). Matching device
-versions of the host examples are a later milestone.
+The host examples use the host algorithm and numeric facilities from
+`<cu_stl/algorithm>` and `<cu_stl/numeric>`. Device examples use explicit
+device policies and cooperative scopes. The four `gradebook_*` files are the
+device-parallel port of the host `gradebook` workload: all process 65,536
+scores with per-cohort totals, best/lowest scores, pass counts, and sorted
+copies, but they change the cohort granularity from thread to tile to block to
+one cooperative grid. The four `sieve_*` files are the device-parallel port of
+the host `sieve` workload, using `iota`/`remove_if` over 131,072 candidates;
+`sieve_common.hpp` holds the shared base-prime helper and composite predicate.
 
 ## Build and run
 

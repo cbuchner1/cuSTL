@@ -42,6 +42,7 @@ cu_stl_add_test(test_concurrency test_concurrency.cu)
 cu_stl_add_test(test_host_types test_host_types.cpp)
 cu_stl_add_test(test_new_containers test_new_containers.cu)
 cu_stl_add_test(test_device test_device.cu)
+cu_stl_add_test(test_device_algorithms test_device_algorithms.cu)
 cu_stl_add_test(test_device_link device_link_a.cu device_link_b.cu)
 
 if(CU_STL_BUILD_STRESS_TESTS)
@@ -64,6 +65,7 @@ set(CU_STL_TEST_TARGETS
   test_host_types
   test_new_containers
   test_device
+  test_device_algorithms
   test_device_link)
 if(CU_STL_BUILD_STRESS_TESTS)
   list(APPEND CU_STL_TEST_TARGETS test_concurrency_stress)

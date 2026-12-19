@@ -2,12 +2,16 @@
 //
 // Copyright (C) 2026 Christian Buchner
 
-// Minimal cuSTL example: a managed vector initialized with cu_stl::iota on the
-// host and modified by a CUDA kernel through the same container object.
+// Minimal cuSTL example: a managed vector created and resized on the host,
+// then initialized and modified by a block-scope device kernel.
 
 #include <cu_managed/host.hpp>
 #include <cu_managed/object.cuh>
 
+#include <cooperative_groups.h>
+#include <cu_stl/algorithm>
+#include <cu_stl/cooperative>
+#include <cu_stl/execution>
 #include <cu_stl/numeric>
 #include <cu_stl/vector>
 
@@ -15,11 +19,22 @@
 
 #include <cstdio>
 
-__global__ void add_one(cu_stl::vector<int>* values)
+namespace cg = cooperative_groups;
+
+struct increment
 {
-  const int index = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
-  if(static_cast<std::size_t>(index) < values->size())
-    (*values)[static_cast<std::size_t>(index)] += 1;
+  __device__ void operator()(int& value) const
+  {
+    ++value;
+  }
+};
+
+__global__ void initialize_and_increment(cu_stl::vector<int>* values)
+{
+  auto block = cg::this_thread_block();
+  auto policy = cu_stl::execution::device(block);
+  cu_stl::iota(policy, values->begin(), values->end(), 0);
+  cu_stl::for_each(policy, values->begin(), values->end(), increment{});
 }
 
 int main()
@@ -38,13 +53,15 @@ int main()
     // heap and owns it; the device may use get() but does not own it.
     auto values = cu_managed::make_host_unique<cu_stl::vector<int>>();
     values->resize(8);
-    cu_stl::iota(values->begin(), values->end(), 0);
 
-    add_one<<<1, 8>>>(values.get());
-    if(cudaDeviceSynchronize() != cudaSuccess)
+    // One block of eight threads is the natural scope for eight elements.
+    cudaError_t error = cu_stl::launch<cu_stl::execution::block_scope>(
+        initialize_and_increment, dim3(1), dim3(8), values.get());
+    if(error == cudaSuccess)
+      error = cudaDeviceSynchronize();
+    if(error != cudaSuccess)
     {
-      std::fprintf(stderr, "kernel failed: %s\n",
-                   cudaGetErrorString(cudaGetLastError()));
+      std::fprintf(stderr, "kernel failed: %s\n", cudaGetErrorString(error));
       ok = false;
     }
     else

@@ -6,8 +6,8 @@ cuSTL is an STL-shaped library for objects that live in CUDAManagedHeap's
 managed heap. It implements `vector`, `vector<bool>`, `list`, `forward_list`,
 `deque`, `map`, `multimap`, `set`, `multiset`, the four `unordered` containers,
 `array`, `bitset`, `basic_string`/`string`, `string_view`, the adaptors
-`stack`, `queue`, and `priority_queue`, and host-only algorithm and numeric
-subsets, with
+`stack`, `queue`, and `priority_queue`, host algorithm and numeric subsets,
+and explicit cooperative device algorithms, with
 a C++20 baseline and CUDA 12.9. It builds with either nvcc or Clang as the CUDA
 compiler. Owning containers and their nodes derive from
 `cu_managed::Object`; `string_view` is a non-owning view. There are no standard
@@ -27,11 +27,17 @@ The multi-component standard headers follow the C++ layout:
 - `<cu_stl/unordered_set>` provides `unordered_set` and `unordered_multiset`;
 - `<cu_stl/queue>` provides `queue` and `priority_queue`.
 
+Implementation helpers use the `cu_stl::detail` namespace and live in
+`include/cu_stl/detail/*.hpp`. Device-algorithm partitioning and reduction
+mechanics are in `detail/device_algorithm.hpp`; cooperative-launch mechanics
+are in `detail/cooperative_launch.hpp`. Public headers remain the API facade.
+
 `<cu_stl/multimap>`, `<cu_stl/multiset>`, `<cu_stl/unordered_multimap>`,
 `<cu_stl/unordered_multiset>`, and `<cu_stl/priority_queue>` also exist as
-non-standard convenience headers. Numeric operations (`accumulate`, `iota`)
-live in `<cu_stl/numeric>`, not in `<cu_stl/algorithm>`; scalar `min`/`max`
-live in `<cu_stl/algorithm>`, not in `<cu_stl/utility>`.
+non-standard convenience headers. Numeric operations (`accumulate`, `iota`,
+`reduce`) live in `<cu_stl/numeric>`, not in `<cu_stl/algorithm>`; scalar `min`/`max`
+live in `<cu_stl/algorithm>`, not in `<cu_stl/utility>`. `<cu_stl/execution>`
+and `<cu_stl/cooperative>` are cuSTL device extensions, not standard headers.
 
 `array`, `pair`, and `tuple` also provide the `std::tuple_size` and
 `std::tuple_element` specializations needed for standard structured bindings.
@@ -155,9 +161,9 @@ extents, and sentinel-only `end()` in `list`, `forward_list`, and the tree
 containers), or they return handles—iterators, references, `data()` pointers,
 and `string_view`—whose use lies outside the operation and is unsafe during a
 concurrent mutation. `stack` and `queue` delegate locking to their underlying
-container. The algorithms in `<cu_stl/algorithm>` are host-only and acquire no
-container lock; they operate on iterators and inherit the iterator/reference
-caveat. `string_view` is a non-owning, unlocked view; concurrent reads are safe
+container. Algorithm overloads acquire no container lock; they operate on
+iterators and inherit the iterator/reference caveat. `string_view` is a
+non-owning, unlocked view; concurrent reads are safe
 only while the referenced storage is not mutated.
 
 ## Data structures
@@ -238,7 +244,9 @@ queries walk one root-to-leaf path, so they retain the treap's expected
 
 The treap traverses its subtrees recursively. On device code, a large or
 unlucky tree can exceed the default device stack; increase
-`cudaLimitStackSize` for kernels that build large ordered containers.
+`cudaLimitStackSize` for kernels that build large ordered containers. See
+[Device stack size](device-algorithms.md#device-stack-size) for the device-wide
+limit pattern and why launch helpers cannot detect stack overflow in advance.
 
 ### array
 
@@ -294,20 +302,32 @@ perform multi-step sift operations and therefore hold an adaptor-level lock in
 addition to the container lock. The container parameter is not restricted to a
 specific type; it must provide the operations required by the adaptor.
 
-### Algorithms and numeric operations (host-only)
+### Algorithms, numeric operations, and device algorithms
 
-`<cu_stl/algorithm>` provides the host-only algorithm subset described in
-[Algorithms](algorithms.md): sorting, searching/bounds, copying/transforming,
-filling, removing/replacing/reversing, min/max, `for_each`, counting, and
-predicate/comparison helpers. `<cu_stl/numeric>` provides `accumulate` and
-`iota`, as described in [Numeric algorithms](numeric.md). The algorithms take
-no execution policy today and are not `__device__` functions. A host algorithm
-does not acquire a container lock; it operates on the iterators it is given.
+`<cu_stl/algorithm>` provides the host algorithm subset and explicit device
+overloads described in [Algorithms](algorithms.md): sorting,
+searching/bounds, copying/transforming, filling,
+removing/replacing/reversing, min/max, `for_each`, counting, and
+predicate/comparison helpers. `<cu_stl/numeric>` provides `accumulate`,
+`iota`, `reduce`, and the remaining numeric operations described in
+[Numeric algorithms](numeric.md). Host algorithms do not acquire a container
+lock; they operate on the iterators they are given.
 
-Device algorithms are deferred. The intended future API is a policy-first
-overload with a runtime cooperative-group handle, not a required template
-argument. The full rationale and open questions are in the
-[Future work](algorithms.md#future-work) section of the algorithm notes.
+Device algorithms use explicit policies from `<cu_stl/execution>` and a runtime
+cooperative-group handle. The current set covers element-wise operations
+(`for_each`, `copy`, `copy_n`, `transform`, `fill`, `fill_n`, `generate`,
+`generate_n`, `replace`, `replace_if`, `reverse`), collective
+reductions/predicates (`count`, `count_if`, `all_of`, `any_of`, `none_of`),
+searches/bounds (`find`, `find_if`, `find_if_not`, `lower_bound`, `upper_bound`,
+`binary_search`, `equal_range`), comparisons (`equal`, `mismatch`), stable
+compaction (`copy_if`, `remove`, `remove_if`), sorting (`sort`, `stable_sort`,
+`partial_sort`), element queries (`min_element`, `max_element`,
+`minmax_element`), and device `iota`/`inner_product`/`reduce`; see
+[Device parallel algorithms](device-algorithms.md). Grid
+policies require the cooperative launch helper in `<cu_stl/cooperative>`.
+Grid-scope collectives use the caller-provided opaque `device_scratch` buffer.
+Generic device algorithms accept forward iterators, `reverse` accepts
+bidirectional iterators, and sorting remains random-access.
 
 ### Iterators
 
@@ -329,8 +349,9 @@ bidirectional container iterators.
 Iterator invalidation follows the container's mutation rules, with the
 additional concurrency caveat that an iterator is never a lock. `forward_list`
 iterators are forward-only, unordered-container iterators are forward
-iterators, and `vector<bool>` iterators are proxy iterators. See the
-concurrency contract above.
+iterators, and `vector<bool>` iterators are proxy iterators. `cu_stl::advance`
+dispatches by category, so forward-only iterators are never required to
+decrement. See the concurrency contract above.
 
 ## Allocation and lifetime
 
@@ -411,12 +432,13 @@ than recoverable. Host methods that validate indices/iterators throw
 
 ## Future targets
 
-The requested extension set and the host-only algorithm and numeric subsets are implemented.
-Device algorithms are deferred until the execution-scope model is defined; see
-the [algorithm notes](algorithms.md#future-work). Further possible targets
-include range constructors, node handles, hint-based insertion, local bucket
-iteration for unordered containers, and additional string/string-view search
-overloads.
+The requested extension set, the host algorithm and numeric subsets, and the
+device algorithms are implemented. Generic device algorithms accept forward
+iterators, `reverse` accepts bidirectional iterators, and sorting remains
+random-access. Further possible targets include single-pass input/output
+iterator support, range constructors, node handles, hint-based insertion,
+local bucket iteration for unordered containers, and additional
+string/string-view search overloads.
 
 ## Verification status
 
@@ -431,13 +453,20 @@ ring behavior, self-referential string operations, heap ordering, stateful
 comparators, and non-trivial lifetime tracking. Additional suites cover support
 headers (`pair`, tuple, iterator traits, hashing), `multimap`/`multiset`,
 `forward_list`, the unordered containers, `bitset`, `string_view`, and
-`vector<bool>`, including host-device coverage. A host-only algorithm suite
+`vector<bool>`, including host-device coverage. A host algorithm suite
 covers the sorting, searching, mutating, and predicate entry points; a numeric
-suite covers `accumulate` and `iota` from `<cu_stl/numeric>`. A header-structure
-suite includes only standard-compatible headers and verifies that paired
-container declarations are exposed by the right headers. A device-link test
-across two CUDA translation units verifies that the final executable is
-device-linked.
+suite covers `accumulate`, `iota`, `reduce`, and the numeric extensions from
+`<cu_stl/numeric>`. A device-algorithm suite covers single-thread, block, tile,
+coalesced, and grid policies, including collective entry/exit synchronization,
+small power-of-two tile sizes, block/coalesced/grid reductions (grid using
+caller-provided scratch), stable compaction, sorting, element queries,
+`inner_product`, `reduce`, forward and bidirectional iterator coverage, device
+`forward_list`/`list` iterators, the full algorithm/scope matrix, and the
+cooperative/scope-selected launch helpers. A
+header-structure suite includes only
+standard-compatible headers and verifies that paired container declarations are
+exposed by the right headers. A device-link test across two CUDA translation
+units verifies that the final executable is device-linked.
 
 Device coverage is compiled by both supported toolchains:
 

@@ -280,6 +280,12 @@ TEST(Algorithm, ReductionsAndPredicates)
 {
   cu_stl::vector<int> values{1, 2, 3, 4, 5};
   EXPECT_EQ(cu_stl::accumulate(values.begin(), values.end(), 0), 15);
+  EXPECT_EQ(cu_stl::reduce(values.begin(), values.end()), 15);
+  EXPECT_EQ(cu_stl::reduce(values.begin(), values.end(), 10), 25);
+  EXPECT_EQ(cu_stl::reduce(
+                values.begin(), values.end(), 1,
+                [](int lhs, int rhs) { return lhs * rhs; }),
+            120);
   EXPECT_EQ(cu_stl::accumulate(values.begin(), values.end(), 1,
                                [](int lhs, int rhs) { return lhs * rhs; }),
             120);

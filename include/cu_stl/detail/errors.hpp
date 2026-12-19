@@ -33,5 +33,16 @@ namespace cu_stl
       throw std::length_error(message);
 #endif
     }
+
+    [[noreturn]] __host__ __device__ inline void fail_insufficient_scratch(
+        const char* message)
+    {
+#if defined(__CUDA_ARCH__)
+      (void)message;
+      __trap();
+#else
+      throw std::runtime_error(message);
+#endif
+    }
   } // namespace detail
 } // namespace cu_stl

@@ -472,12 +472,13 @@ namespace cu_stl
   {
     using category =
         typename iterator_traits<Iterator>::iterator_category;
-    if constexpr(is_same<category, random_access_iterator_tag>::value)
+    using difference_type =
+        typename iterator_traits<Iterator>::difference_type;
+    if constexpr(is_base_of<random_access_iterator_tag, category>::value)
     {
-      iterator += static_cast<typename iterator_traits<Iterator>::difference_type>(
-          count);
+      iterator += static_cast<difference_type>(count);
     }
-    else
+    else if constexpr(is_base_of<bidirectional_iterator_tag, category>::value)
     {
       if(count > 0)
         while(count-- > 0)
@@ -485,6 +486,11 @@ namespace cu_stl
       else
         while(count++ < 0)
           --iterator;
+    }
+    else
+    {
+      while(count-- > 0)
+        ++iterator;
     }
   }
 

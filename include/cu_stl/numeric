@@ -4,21 +4,22 @@
 
 #pragma once
 
-// Host-only numeric algorithm subset. Device numeric algorithms are deferred
-// with the rest of the device-algorithm work; see docs/numeric.md.
+// Numeric algorithm subset with explicit device-policy overloads.
 
 #include "detail/config.hpp"
+#include "detail/device_algorithm.hpp"
 
 #include <type_traits>
 
 namespace cu_stl
 {
-  /** \defgroup cu_stl_numeric Host-only numeric algorithms
-   * \brief Host-only numeric algorithm subset.
+  /** \defgroup cu_stl_numeric Numeric algorithms
+   * \brief Numeric algorithm subset.
    *
    * These functions operate on iterators and do not acquire container locks.
-   * Device numeric algorithms are deferred until the execution-scope model is
-   * defined; see docs/numeric.md.
+   * `iota`, `inner_product`, and `reduce` have explicit device-policy
+   * overloads; `accumulate`, `partial_sum`, and `adjacent_difference` remain
+   * host-only. See docs/numeric.md.
    *
    * @{
    */
@@ -42,12 +43,96 @@ namespace cu_stl
     return initial;
   }
 
+  /** \brief Reduce a range into an initial value. */
+  template<class InputIt, class T>
+  __host__ T reduce(InputIt first, InputIt last, T initial)
+  {
+    for(; first != last; ++first)
+      initial = initial + *first;
+    return initial;
+  }
+
+  /** \brief Reduce a range with a caller-supplied binary operation. */
+  template<class InputIt, class T, class BinaryOperation>
+  __host__ T reduce(InputIt first, InputIt last, T initial,
+                    BinaryOperation operation)
+  {
+    for(; first != last; ++first)
+      initial = operation(initial, *first);
+    return initial;
+  }
+
+  /** \brief Reduce a range using its value type as the initial value. */
+  template<class InputIt>
+  __host__ typename iterator_traits<InputIt>::value_type reduce(
+      InputIt first, InputIt last)
+  {
+    using value_type = typename iterator_traits<InputIt>::value_type;
+    return reduce(first, last, value_type{});
+  }
+
   /** \brief Assign consecutive values to a range. */
   template<class ForwardIt, class T>
   __host__ void iota(ForwardIt first, ForwardIt last, T value)
   {
     for(; first != last; ++first, ++value)
       *first = value;
+  }
+
+  /** \brief Assign consecutive values across a device group. */
+  template<class Policy, class RandomIt, class T,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ void iota(const Policy& policy, RandomIt first, RandomIt last,
+                       T value)
+  {
+    detail::device_policy_sync(policy);
+    auto range = detail::device_partition_range(policy, first, last);
+    const std::size_t offset =
+        detail::device_iterator_offset(first, range.first);
+    T current = value;
+    if constexpr(is_arithmetic<T>::value)
+      current = static_cast<T>(value + static_cast<T>(offset));
+    else
+      for(std::size_t index = 0; index < offset; ++index)
+        ++current;
+    for(auto iterator = range.first; iterator != range.second;
+        ++iterator, ++current)
+      *iterator = current;
+    detail::device_policy_sync(policy);
+  }
+
+  /** \brief Reduce a range across a device group. */
+  template<class Policy, class ForwardIt, class T,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ T reduce(const Policy& policy, ForwardIt first, ForwardIt last,
+                      T initial)
+  {
+    return detail::device_reduce_values(
+        policy, first, last, initial, cu_stl::plus<T>());
+  }
+
+  /** \brief Reduce a range across a device group with a binary operation. */
+  template<class Policy, class ForwardIt, class T, class BinaryOperation,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ T reduce(const Policy& policy, ForwardIt first, ForwardIt last,
+                      T initial, BinaryOperation operation)
+  {
+    return detail::device_reduce_values(
+        policy, first, last, initial, operation);
+  }
+
+  /** \brief Reduce a range across a device group using its value type. */
+  template<class Policy, class ForwardIt,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ typename iterator_traits<ForwardIt>::value_type reduce(
+      const Policy& policy, ForwardIt first, ForwardIt last)
+  {
+    using value_type = typename iterator_traits<ForwardIt>::value_type;
+    return reduce(policy, first, last, value_type{});
   }
 
   /** \brief Compute the inner product of two ranges. */
@@ -60,6 +145,33 @@ namespace cu_stl
     return initial;
   }
 
+  /** \brief Compute an inner product across a device group. */
+  template<class Policy, class RandomIt1, class RandomIt2, class T,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ T inner_product(const Policy& policy, RandomIt1 first1,
+                             RandomIt1 last1, RandomIt2 first2, T initial)
+  {
+    return detail::device_inner_product(
+        policy, first1, last1, first2, initial,
+        detail::device_multiply_product{}, cu_stl::plus<T>());
+  }
+
+  /** \brief Compute an inner product across a device group. */
+  template<class Policy, class RandomIt1, class RandomIt2, class T,
+           class BinaryOperation1, class BinaryOperation2,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ T inner_product(const Policy& policy, RandomIt1 first1,
+                             RandomIt1 last1, RandomIt2 first2, T initial,
+                             BinaryOperation1 operation1,
+                             BinaryOperation2 operation2)
+  {
+    return detail::device_inner_product(
+        policy, first1, last1, first2, initial, operation2, operation1);
+  }
+
+  /** \brief Compute the inner product with caller-supplied operations. */
   /** \brief Compute the inner product with caller-supplied operations. */
   template<class InputIt1, class InputIt2, class T,
            class BinaryOperation1, class BinaryOperation2>
@@ -153,7 +265,8 @@ namespace cu_stl
 
   /** \brief Greatest common divisor of two integral values. */
   template<class M, class N>
-  __host__ constexpr typename std::common_type<M, N>::type gcd(M m, N n)
+  __host__ __device__ constexpr typename std::common_type<M, N>::type gcd(
+      M m, N n)
   {
     using result_type = typename std::common_type<M, N>::type;
     static_assert(std::is_integral<result_type>::value,
@@ -175,7 +288,8 @@ namespace cu_stl
 
   /** \brief Least common multiple of two integral values. */
   template<class M, class N>
-  __host__ constexpr typename std::common_type<M, N>::type lcm(M m, N n)
+  __host__ __device__ constexpr typename std::common_type<M, N>::type lcm(
+      M m, N n)
   {
     using result_type = typename std::common_type<M, N>::type;
     static_assert(std::is_integral<result_type>::value,
@@ -193,7 +307,7 @@ namespace cu_stl
 
   /** \brief Return the midpoint between two arithmetic values. */
   template<class T>
-  __host__ constexpr T midpoint(T a, T b) noexcept
+  __host__ __device__ constexpr T midpoint(T a, T b) noexcept
   {
     static_assert(std::is_arithmetic<T>::value,
                   "cu_stl::midpoint requires an arithmetic or pointer type");
@@ -209,7 +323,7 @@ namespace cu_stl
 
   /** \brief Return the midpoint between two pointers. */
   template<class T>
-  __host__ constexpr T* midpoint(T* a, T* b) noexcept
+  __host__ __device__ constexpr T* midpoint(T* a, T* b) noexcept
   {
     static_assert(std::is_object<T>::value,
                   "cu_stl::midpoint requires an object pointer");

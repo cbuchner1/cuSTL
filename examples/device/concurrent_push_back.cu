@@ -1,32 +1,26 @@
 // SPDX-License-Identifier: MIT
 //
 // Copyright (C) 2026 Christian Buchner
-
 // Concurrency example: 1024 CUDA threads across four blocks call push_back
 // concurrently on one host-allocated vector. The host then sorts and verifies
 // the complete range.
-
 #include <cu_managed/host.hpp>
 #include <cu_managed/object.cuh>
-
 #include <cu_stl/algorithm>
+#include <cu_stl/cooperative>
+#include <cu_stl/execution>
 #include <cu_stl/vector>
-
 #include <cuda_runtime.h>
-
 #include <cstddef>
 #include <cstdio>
-
 constexpr int block_count = 4;
 constexpr int block_size = 256;
 constexpr int thread_count = block_count * block_size;
-
 __global__ void push_thread_index(cu_stl::vector<int>* values)
 {
   const int index = blockIdx.x * blockDim.x + threadIdx.x;
   values->push_back(index);
 }
-
 int main()
 {
   if(!cu_managed::host::available())
@@ -34,15 +28,13 @@ int main()
     std::printf("cuSTL example requires a CUDA device with managed memory\n");
     return 0;
   }
-
   cu_managed::host::initHeap();
   bool ok = true;
   {
     auto values = cu_managed::make_host_unique<cu_stl::vector<int>>();
     values->reserve(static_cast<std::size_t>(thread_count));
-
-    push_thread_index<<<block_count, block_size>>>(values.get());
-    cudaError_t error = cudaGetLastError();
+    cudaError_t error = cu_stl::launch<cu_stl::execution::block_scope>(
+        push_thread_index, dim3(block_count), dim3(block_size), values.get());
     if(error == cudaSuccess)
       error = cudaDeviceSynchronize();
     if(error != cudaSuccess)

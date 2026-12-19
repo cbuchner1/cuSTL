@@ -6,6 +6,7 @@
 #include <cu_stl/array>
 #include <cu_stl/bitset>
 #include <cu_stl/deque>
+#include <cu_stl/forward_list>
 #include <cu_stl/functional>
 #include <cu_stl/initializer_list>
 #include <cu_stl/iterator>
@@ -154,6 +155,12 @@ TEST(Support, UtilityAndIterator)
   ASSERT_EQ(front_output.size(), 2u);
   EXPECT_EQ(front_output[0], 2);
   EXPECT_EQ(front_output[1], 1);
+
+  cu_stl::forward_list<int> forward_values{1, 2, 3};
+  auto forward_iterator = forward_values.begin();
+  cu_stl::advance(forward_iterator, 2);
+  ASSERT_NE(forward_iterator, forward_values.end());
+  EXPECT_EQ(*forward_iterator, 3);
 
   cu_stl::vector<int> inserted{9, 10};
   auto inserter = cu_stl::inserter(inserted, inserted.begin());

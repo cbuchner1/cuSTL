@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+// Scope-selected kernel launch helpers. Block, tile, and coalesced scopes use
+// ordinary launches; grid scope uses a validated cooperative launch.
+
+#include "detail/cooperative_launch.hpp"
+
+#include <cu_stl/execution>
+#include <cu_stl/tuple>
+#include <cu_stl/type_traits>
+#include <cu_stl/utility>
+
+#include <cuda_runtime.h>
+
+#include <cstddef>
+#include <utility>
+
+namespace cu_stl
+{
+  /**
+   * Return the maximum cooperative grid size for this kernel and block shape,
+   * or zero when cooperative launch is unavailable or the occupancy query
+   * fails.
+   */
+  template<class Kernel>
+  __host__ int cooperative_max_blocks(Kernel kernel,
+                                      dim3 block,
+                                      std::size_t dynamic_shared = 0)
+  {
+    return detail::cooperative_max_blocks_impl(
+        kernel, block, dynamic_shared);
+  }
+
+  /**
+   * Launch a kernel for the selected host-side scope with an explicit stream
+   * and dynamic shared-memory request. Block, tile, and coalesced scopes use an
+   * ordinary launch; grid scope uses a validated cooperative launch.
+   */
+  template<class Scope, class Kernel, class... Args>
+  __host__ cudaError_t launch_ex(
+      Kernel kernel,
+      dim3 grid,
+      dim3 block,
+      cudaStream_t stream,
+      std::size_t dynamic_shared,
+      Args&&... args)
+  {
+    static_assert(detail::is_launch_scope<Scope>::value,
+                  "unknown cuSTL launch scope");
+    if constexpr(is_same<Scope, execution::grid_scope>::value)
+    {
+      return detail::launch_cooperative_ex(
+          kernel, grid, block, stream, dynamic_shared,
+          cu_stl::forward<Args>(args)...);
+    }
+    else
+    {
+      auto arguments = cu_stl::make_tuple(cu_stl::forward<Args>(args)...);
+      return detail::launch_kernel_impl(
+          kernel, grid, block, stream, dynamic_shared, arguments,
+          std::make_index_sequence<sizeof...(Args)>{});
+    }
+  }
+
+  /** Launch a kernel on the default stream for the selected scope. */
+  template<class Scope, class Kernel, class... Args>
+  __host__ cudaError_t launch(Kernel kernel, dim3 grid, dim3 block,
+                              Args&&... args)
+  {
+    return launch_ex<Scope>(kernel, grid, block, 0, 0,
+                            cu_stl::forward<Args>(args)...);
+  }
+} // namespace cu_stl

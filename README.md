@@ -16,8 +16,15 @@ coverage, concurrency behavior, and packaging are subject to change, including
 incompatible changes. It is not production-ready; use it for evaluation,
 experiments, and prototypes rather than as a stable dependency.
 
-The current version is 0.1.0. The host-only algorithm and numeric subsets are
-available, while device algorithms remain deferred to a later milestone.
+The current version is 0.2.0. The host algorithm and numeric subsets are
+available, and explicit device execution policies provide element-wise,
+replacement/reversal, reduction, predicate, search, comparison, stable
+compaction, and sorting algorithms; grid collectives use caller-provided
+scratch. Device algorithm parallelism is based on CUDA's `cooperative_groups`
+API. Element queries, device `inner_product`, and device `reduce` are available;
+generic device algorithms accept forward iterators, `reverse` accepts
+bidirectional iterators, and sorting remains random-access. The order-dependent
+numeric entry points remain host-only.
 
 ## About
 
@@ -71,8 +78,10 @@ Currently provided:
 | `<cu_stl/string_view>` | `cu_stl::basic_string_view<CharT, Traits>`, `string_view`, `wstring_view`, `u16string_view`, `u32string_view`, `u8string_view` |
 | `<cu_stl/stack>` | `cu_stl::stack<T, Container>` |
 | `<cu_stl/queue>` | `cu_stl::queue<T, Container>`, `cu_stl::priority_queue<T, Container, Compare>` |
-| `<cu_stl/algorithm>` | host-only `sort`, `stable_sort`, `partial_sort`, searching/bounds, copy/transform/fill/generate, remove/replace/reverse, min/max, `for_each`, count, predicates |
-| `<cu_stl/numeric>` | host-only `accumulate`, `iota`, `inner_product`, `partial_sum`, `adjacent_difference`, `gcd`, `lcm`, `midpoint` |
+| `<cu_stl/algorithm>` | host-only `sort`, `stable_sort`, `partial_sort`, searching/bounds, copy/transform/fill/generate, remove/replace/reverse, min/max, `for_each`, count, predicates; explicit device overloads for element-wise, replacement/reversal, compaction, count/predicate, search/bounds, element queries, comparison, and sort algorithms |
+| `<cu_stl/execution>` | device policies (`device_single_thread`, `device_scope<Group>`, `device_scratch`), host launch scope tags |
+| `<cu_stl/cooperative>` | cooperative-kernel occupancy, scope-selected launch helpers |
+| `<cu_stl/numeric>` | `accumulate`, `partial_sum`, `adjacent_difference`; host/device `iota`, `inner_product`, `reduce`; host/device `gcd`, `lcm`, `midpoint` |
 | `<cu_stl/iterator>` | iterator tags/traits, `reverse_iterator`, `move_iterator`, range access (`size`, `empty`, `data`), inserters, `advance`/`distance` |
 | `<cu_stl/functional>` | comparison, arithmetic, logical and bitwise functors, `reference_wrapper`, `ref`/`cref`, `hash` |
 | `<cu_stl/utility>`, `<cu_stl/tuple>` | `pair`, `tuple`, `move`/`forward`/`swap`, `exchange`, `as_const`, in-place tags, `apply`, `make_from_tuple`, `tuple_cat` |
@@ -90,8 +99,9 @@ operations are serialized with a system-scope lock by default, so the containers
 can be used concurrently at operation granularity from host threads and CUDA
 threads. This is **not** a lock-free STL and it does not make references or
 iterators safe to use while another thread mutates the container. Algorithms
-in `<cu_stl/algorithm>` are currently host-only and operate directly on
-iterators without acquiring container locks. Initializer-
+in `<cu_stl/algorithm>` have host overloads that operate directly on iterators
+without acquiring container locks; device overloads use explicit execution
+policies. Initializer-
 list constructors are host-only because CUDA device code does not support
 `std::initializer_list`; the `cu_stl::initializer_list` alias is provided for
 portable spelling. See [Design notes](docs/design.md) for the concurrency
@@ -157,13 +167,18 @@ both host and device, including the proxy containers and host/device concurrent
 access to `unordered_map`. The nvcc device suite also passed
 `compute-sanitizer --tool memcheck` with zero errors. The host-fallback test
 path is also covered by Valgrind with no definite leaks. The default suite
-contains 76 GoogleTest cases across 15 test binaries.
+contains 105 GoogleTest cases across 16 test binaries.
 
 The opt-in stress and sanitizer tiers are documented in
 [Testing tiers](docs/testing.md). The stress tier adds longer-running
 multi-block, duplicate-key, hash-collision, mixed-operation, and host/device
 ordered-container cases; the sanitizer tier runs the tests under
 `compute-sanitizer`.
+
+Device parallelism is built on CUDA's `cooperative_groups` API. Explicit
+execution policies select a thread block, a thread-block tile, a coalesced
+group, or a grid group; grid-scope collectives use the caller-provided scratch
+buffer and a cooperative launch.
 
 Tests use GoogleTest v1.18.0, fetched by URL with a pinned SHA-256. An optional
 performance benchmark uses Google Benchmark v1.10.0, also pinned by SHA-256:
@@ -184,16 +199,17 @@ in [`examples/host/`](examples/host) from the device examples in
 [`examples/device/`](examples/device). The host examples are introductory
 sequential-container, associative-container, bit/text, and adaptor exercises.
 The device examples include host-prepared device access, a pinned-stack variant
-of the vector example, a nested-container motif search, and a concurrency example
+of the vector example, a nested-container motif search, a concurrency example
 where 1024 threads append to one vector and the host sorts and verifies the
-result. The pinned-stack variant keeps the vector object on a CUDA-mapped host
+result, and the four-scope `gradebook_thread`/`tile`/`block`/`grid` and
+`sieve_thread`/`tile`/`block`/`grid` families. The pinned-stack variant keeps the vector object on a CUDA-mapped host
 stack; GPU access to that object and its lock is significantly slower than
 managed-memory access. See the [examples README](examples/README.md) for the
 list, caveats, and run commands. CMake provides separate aggregate targets:
 `cu_stl_examples_host`,
 `cu_stl_examples_device`, and `cu_stl_examples`. The host examples use the
-host-only `<cu_stl/algorithm>` subset where useful and otherwise operate
-directly on the containers.
+host `<cu_stl/algorithm>` subset where useful and otherwise operate directly
+on the containers.
 
 ## Device linking
 
@@ -207,7 +223,7 @@ fails if a device symbol from another CUDA translation unit is not resolved.
 ## CMake integration
 
 ```cmake
-find_package(cu_stl 0.1.0 CONFIG REQUIRED)
+find_package(cu_stl 0.2.0 CONFIG REQUIRED)
 
 add_executable(my_app main.cu)
 target_link_libraries(my_app PRIVATE cu_stl::cu_stl)
@@ -284,63 +300,31 @@ managed memory; a stack object is host-only. `new` on an `Object`-derived class
 uses the managed heap when one is active.
 
 ```cpp
-// Minimal cuSTL example: a managed vector initialized with cu_stl::iota on the
-// host and modified by a CUDA kernel through the same container object.
-
 #include <cu_managed/host.hpp>
 #include <cu_managed/object.cuh>
 
+#include <cooperative_groups.h>
+#include <cu_stl/cooperative>
+#include <cu_stl/execution>
 #include <cu_stl/numeric>
 #include <cu_stl/vector>
 
-#include <cuda_runtime.h>
-
-#include <cstdio>
-
-__global__ void add_one(cu_stl::vector<int>* values)
+__global__ void initialize(cu_stl::vector<int>* values)
 {
-  const int index = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
-  if(static_cast<std::size_t>(index) < values->size())
-    (*values)[static_cast<std::size_t>(index)] += 1;
+  auto policy =
+      cu_stl::execution::device(cooperative_groups::this_thread_block());
+  cu_stl::iota(policy, values->begin(), values->end(), 0);
 }
 
-int main()
-{
-  if(!cu_managed::host::available())
-  {
-    std::printf("cuSTL example requires a CUDA device with managed memory\n");
-    return 0;
-  }
-
-  cu_managed::host::initHeap();
-  bool ok = true;
-  {
-    // The container object itself must be device-accessible when a kernel
-    // receives a pointer to it. make_host_unique constructs it in the managed
-    // heap and owns it; the device may use get() but does not own it.
-    auto values = cu_managed::make_host_unique<cu_stl::vector<int>>();
-    values->resize(8);
-    cu_stl::iota(values->begin(), values->end(), 0);
-
-    add_one<<<1, 8>>>(values.get());
-    if(cudaDeviceSynchronize() != cudaSuccess)
-    {
-      std::fprintf(stderr, "kernel failed: %s\n",
-                   cudaGetErrorString(cudaGetLastError()));
-      ok = false;
-    }
-    else
-    {
-      std::printf("values:");
-      for(int value : *values)
-        std::printf(" %d", value);
-      std::printf("\n");
-    }
-  }
-  cu_managed::host::destroyHeap();
-  return ok ? 0 : 1;
-}
+// Host side, after cu_managed::host::initHeap():
+auto values = cu_managed::make_host_unique<cu_stl::vector<int>>();
+values->resize(8);
+cu_stl::launch<cu_stl::execution::block_scope>(
+    initialize, dim3(1), dim3(8), values.get());
 ```
+
+The complete runnable version, including error handling and the follow-up
+increment, is in [examples/device/vector.cu](examples/device/vector.cu).
 
 A container allocated on the host stack is fine for host-only use. For a
 device-visible object, use `new`, `cu_managed::make_host_unique<T>(...)`, or
@@ -398,9 +382,13 @@ may use `get()` but does not own it.
 
 ## Future targets
 
-The host-only algorithm and numeric subsets are implemented. Device algorithms
-are explicitly deferred until the execution-scope model is defined; see the
-[algorithm notes](docs/algorithms.md#future-work). Further possible targets
+The host algorithm and numeric subsets and the device algorithms are
+implemented. Device element queries, `inner_product`, and `reduce` are
+available; generic device algorithms accept forward iterators, `reverse`
+accepts bidirectional iterators, and sorting remains random-access. The
+order-dependent numeric entry points remain host-only. See the
+[device algorithm notes](docs/device-algorithms.md#next-work).
+Further possible targets
 include range constructors, node handles, hint-based insertion, local bucket
 iteration for unordered containers, and additional string/string-view search
 overloads. See the [design notes](docs/design.md) for the concurrency contract
@@ -444,8 +432,9 @@ deploys the `main` branch to GitHub Pages. A scheduled job checks external links
 - [Published documentation](https://cbuchner1.github.io/cuSTL/)
 - [Design notes and concurrency contract](docs/design.md)
 - [Associative containers and custom keys](docs/associative-containers.md)
-- [Algorithms and device-algorithm future work](docs/algorithms.md)
+- [Algorithms](docs/algorithms.md)
 - [Numeric algorithms](docs/numeric.md)
+- [Device parallel algorithms](docs/device-algorithms.md)
 - [CUDAManagedHeap integration notes](docs/cudamanagedheap-integration.md)
 - [Testing tiers](docs/testing.md)
 - [CUDAManagedHeap 0.6.3 documentation](https://github.com/cbuchner1/CUDAManagedHeap)
