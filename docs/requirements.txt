@@ -2,7 +2,7 @@
 #
 # Copyright (C) 2026 Christian Buchner
 
-sphinx==7.4.7
+sphinx==9.2.0
 breathe==5.1.0
 myst-parser==3.0.1
 furo==2025.12.19
