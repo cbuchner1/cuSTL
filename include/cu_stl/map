@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "detail/node_handle.hpp"
+#include "detail/container_compare.hpp"
 #include "detail/config.hpp"
 #include "multimap"
 #include "detail/errors.hpp"
@@ -42,16 +44,39 @@ namespace cu_stl
 
   private:
     using tree_type = detail::treap<value_type, Key, Compare>;
-    using node_type = typename tree_type::node;
+    using raw_node_type = typename tree_type::node;
 
   public:
     using iterator = typename tree_type::iterator;
     using const_iterator = typename tree_type::const_iterator;
     using reverse_iterator = cu_stl::reverse_iterator<iterator>;
     using const_reverse_iterator = cu_stl::reverse_iterator<const_iterator>;
+    using node_type = detail::map_node_handle<raw_node_type, Key, T>;
+    using insert_return_type =
+        detail::insert_return_type<iterator, node_type>;
+
+    class value_compare
+    {
+      friend class map;
+
+      __host__ __device__ explicit value_compare(Compare compare)
+          : compare_(compare)
+      {
+      }
+
+    public:
+      __host__ __device__ bool operator()(const value_type& lhs,
+                                          const value_type& rhs) const
+      {
+        return compare_(lhs.first, rhs.first);
+      }
+
+    private:
+      Compare compare_;
+    };
 
   private:
-    static_assert(cu_managed::is_heap_aligned_v<node_type>,
+    static_assert(cu_managed::is_heap_aligned_v<raw_node_type>,
                   "cu_stl::map node alignment exceeds the managed heap "
                   "alignment configured by cu_managed");
 
@@ -67,6 +92,26 @@ namespace cu_stl
     {
       for(const value_type& value : values)
         insert_unlocked(value);
+    }
+
+    template<class InputIt,
+             typename std::enable_if<!std::is_integral<InputIt>::value,
+                                     int>::type = 0>
+    __host__ __device__ map(InputIt first, InputIt last)
+    {
+      for(; first != last; ++first)
+        insert_unlocked(*first);
+    }
+
+    template<class InputIt,
+             typename std::enable_if<!std::is_integral<InputIt>::value,
+                                     int>::type = 0>
+    __host__ __device__ map(InputIt first, InputIt last,
+                              const Compare& compare)
+        : Object(), mutex_(), tree_(compare)
+    {
+      for(; first != last; ++first)
+        insert_unlocked(*first);
     }
 
     __host__ __device__ map(const map& other)
@@ -218,12 +263,41 @@ namespace cu_stl
       return insert_unlocked(detail::move(value));
     }
 
+    template<class InputIt>
+    __host__ __device__ void insert(InputIt first, InputIt last)
+    {
+      detail::system_lock_guard guard(mutex_);
+      for(; first != last; ++first)
+        insert_unlocked(*first);
+    }
+
+    __host__ void insert(cu_stl::initializer_list<value_type> values)
+    {
+      detail::system_lock_guard guard(mutex_);
+      for(const value_type& value : values)
+        insert_unlocked(value);
+    }
+
+    __host__ __device__ iterator insert(const_iterator hint,
+                                        const value_type& value)
+    {
+      (void)hint;
+      return insert(value).first;
+    }
+
+    __host__ __device__ iterator insert(const_iterator hint,
+                                        value_type&& value)
+    {
+      (void)hint;
+      return insert(detail::move(value)).first;
+    }
+
     template<class... Args>
     __host__ __device__ cu_stl::pair<iterator, bool> emplace(Args&&... args)
     {
       detail::system_lock_guard guard(mutex_);
-      node_type* inserted = new node_type(detail::forward<Args>(args)...);
-      node_type* existing = tree_.insert_unique(inserted);
+      raw_node_type* inserted = new raw_node_type(detail::forward<Args>(args)...);
+      raw_node_type* existing = tree_.insert_unique(inserted);
       if(existing != nullptr)
       {
         delete inserted;
@@ -248,7 +322,7 @@ namespace cu_stl
     __host__ __device__ size_type erase(const key_type& key)
     {
       detail::system_lock_guard guard(mutex_);
-      node_type* existing = tree_.find_node(key);
+      raw_node_type* existing = tree_.find_node(key);
       if(existing == nullptr)
         return 0;
       tree_.erase_node(existing);
@@ -325,11 +399,11 @@ namespace cu_stl
     __host__ __device__ mapped_type& operator[](const key_type& key)
     {
       detail::system_lock_guard guard(mutex_);
-      node_type* existing = tree_.find_node(key);
+      raw_node_type* existing = tree_.find_node(key);
       if(existing != nullptr)
         return existing->value.second;
 
-      node_type* inserted = new node_type(key, mapped_type());
+      raw_node_type* inserted = new raw_node_type(key, mapped_type());
       tree_.insert_node(inserted);
       return inserted->value.second;
     }
@@ -337,7 +411,7 @@ namespace cu_stl
     __host__ __device__ mapped_type& at(const key_type& key)
     {
       detail::system_lock_guard guard(mutex_);
-      node_type* existing = tree_.find_node(key);
+      raw_node_type* existing = tree_.find_node(key);
       if(existing == nullptr)
         detail::fail_out_of_range("cu_stl::map::at: key not found");
       return existing->value.second;
@@ -346,7 +420,7 @@ namespace cu_stl
     __host__ __device__ const mapped_type& at(const key_type& key) const
     {
       detail::system_lock_guard guard(mutex_);
-      node_type* existing = tree_.find_node(key);
+      raw_node_type* existing = tree_.find_node(key);
       if(existing == nullptr)
         detail::fail_out_of_range("cu_stl::map::at: key not found");
       return existing->value.second;
@@ -358,18 +432,181 @@ namespace cu_stl
       return tree_.key_comp();
     }
 
+    __host__ __device__ value_compare value_comp() const
+    {
+      detail::system_lock_guard guard(mutex_);
+      return value_compare(tree_.key_comp());
+    }
+
     __host__ __device__ size_type max_size() const noexcept
     {
       return static_cast<size_type>(-1) / sizeof(value_type);
+    }
+
+    template<class... Args>
+    __host__ __device__ iterator emplace_hint(const_iterator hint,
+                                              Args&&... args)
+    {
+      (void)hint;
+      return emplace(detail::forward<Args>(args)...).first;
+    }
+
+    template<class... Args>
+    __host__ __device__ cu_stl::pair<iterator, bool> try_emplace(
+        const key_type& key, Args&&... args)
+    {
+      detail::system_lock_guard guard(mutex_);
+      raw_node_type* existing = tree_.find_node(key);
+      if(existing != nullptr)
+        return cu_stl::pair<iterator, bool>(tree_.make_iterator(existing),
+                                            false);
+      mapped_type mapped(detail::forward<Args>(args)...);
+      raw_node_type* inserted = new raw_node_type(key, detail::move(mapped));
+      tree_.insert_node(inserted);
+      return cu_stl::pair<iterator, bool>(tree_.make_iterator(inserted), true);
+    }
+
+    template<class... Args>
+    __host__ __device__ cu_stl::pair<iterator, bool> try_emplace(
+        key_type&& key, Args&&... args)
+    {
+      detail::system_lock_guard guard(mutex_);
+      raw_node_type* existing = tree_.find_node(key);
+      if(existing != nullptr)
+        return cu_stl::pair<iterator, bool>(tree_.make_iterator(existing),
+                                            false);
+      mapped_type mapped(detail::forward<Args>(args)...);
+      raw_node_type* inserted =
+          new raw_node_type(detail::move(key), detail::move(mapped));
+      tree_.insert_node(inserted);
+      return cu_stl::pair<iterator, bool>(tree_.make_iterator(inserted), true);
+    }
+
+    template<class M>
+    __host__ __device__ cu_stl::pair<iterator, bool> insert_or_assign(
+        const key_type& key, M&& object)
+    {
+      detail::system_lock_guard guard(mutex_);
+      raw_node_type* existing = tree_.find_node(key);
+      if(existing != nullptr)
+      {
+        existing->value.second = detail::forward<M>(object);
+        return cu_stl::pair<iterator, bool>(tree_.make_iterator(existing),
+                                            false);
+      }
+      raw_node_type* inserted =
+          new raw_node_type(key, detail::forward<M>(object));
+      tree_.insert_node(inserted);
+      return cu_stl::pair<iterator, bool>(tree_.make_iterator(inserted), true);
+    }
+
+    template<class M>
+    __host__ __device__ cu_stl::pair<iterator, bool> insert_or_assign(
+        key_type&& key, M&& object)
+    {
+      detail::system_lock_guard guard(mutex_);
+      raw_node_type* existing = tree_.find_node(key);
+      if(existing != nullptr)
+      {
+        existing->value.second = detail::forward<M>(object);
+        return cu_stl::pair<iterator, bool>(tree_.make_iterator(existing),
+                                            false);
+      }
+      raw_node_type* inserted =
+          new raw_node_type(detail::move(key), detail::forward<M>(object));
+      tree_.insert_node(inserted);
+      return cu_stl::pair<iterator, bool>(tree_.make_iterator(inserted), true);
+    }
+
+    __host__ __device__ node_type extract(const_iterator position)
+    {
+      detail::system_lock_guard guard(mutex_);
+      raw_node_type* target = const_cast<raw_node_type*>(position.base());
+      if(target == nullptr)
+        return node_type();
+      return node_type(tree_.extract_node(target));
+    }
+
+    __host__ __device__ node_type extract(const key_type& key)
+    {
+      detail::system_lock_guard guard(mutex_);
+      raw_node_type* target = tree_.find_node(key);
+      if(target == nullptr)
+        return node_type();
+      return node_type(tree_.extract_node(target));
+    }
+
+    __host__ __device__ insert_return_type insert(node_type&& handle)
+    {
+      if(handle.empty())
+        return insert_return_type{end(), false, node_type()};
+      raw_node_type* node = handle.release();
+      detail::system_lock_guard guard(mutex_);
+      raw_node_type* existing = tree_.find_node(node->value.first);
+      if(existing != nullptr)
+        return insert_return_type{tree_.make_iterator(existing), false,
+                                  node_type(node)};
+      tree_.insert_node(node);
+      return insert_return_type{tree_.make_iterator(node), true, node_type()};
+    }
+
+    __host__ __device__ iterator insert(const_iterator hint, node_type&& handle)
+    {
+      (void)hint;
+      return insert(detail::move(handle)).position;
+    }
+
+    __host__ __device__ void merge(map& other)
+    {
+      if(this == &other)
+        return;
+      for(auto iterator = other.begin(); iterator != other.end();)
+      {
+        auto next = iterator;
+        ++next;
+        const key_type key = iterator->first;
+        if(find(key) == end())
+        {
+          auto handle = other.extract(iterator);
+          insert(detail::move(handle));
+        }
+        iterator = next;
+      }
+    }
+
+    __host__ __device__ void merge(map&& other)
+    {
+      merge(other);
+    }
+
+    __host__ __device__ void merge(multimap<Key, T, Compare>& other)
+    {
+      for(auto iterator = other.begin(); iterator != other.end();)
+      {
+        auto next = iterator;
+        ++next;
+        const key_type key = iterator->first;
+        if(find(key) == end())
+        {
+          auto handle = other.extract(iterator);
+          insert(detail::move(handle));
+        }
+        iterator = next;
+      }
+    }
+
+    __host__ __device__ void merge(multimap<Key, T, Compare>&& other)
+    {
+      merge(other);
     }
 
   private:
     __host__ __device__ cu_stl::pair<iterator, bool> insert_unlocked(
         const value_type& value)
     {
-      if(node_type* existing = tree_.find_node(value.first))
+      if(raw_node_type* existing = tree_.find_node(value.first))
         return cu_stl::pair<iterator, bool>(tree_.make_iterator(existing), false);
-      node_type* inserted = new node_type(value);
+      raw_node_type* inserted = new raw_node_type(value);
       tree_.insert_node(inserted);
       return cu_stl::pair<iterator, bool>(tree_.make_iterator(inserted), true);
     }
@@ -377,9 +614,9 @@ namespace cu_stl
     __host__ __device__ cu_stl::pair<iterator, bool> insert_unlocked(
         value_type&& value)
     {
-      if(node_type* existing = tree_.find_node(value.first))
+      if(raw_node_type* existing = tree_.find_node(value.first))
         return cu_stl::pair<iterator, bool>(tree_.make_iterator(existing), false);
-      node_type* inserted = new node_type(detail::move(value));
+      raw_node_type* inserted = new raw_node_type(detail::move(value));
       tree_.insert_node(inserted);
       return cu_stl::pair<iterator, bool>(tree_.make_iterator(inserted), true);
     }
@@ -387,4 +624,10 @@ namespace cu_stl
     mutable detail::system_mutex mutex_;
     tree_type tree_;
   };
+
+  namespace detail
+  {
+    template<class Key, class T, class Compare>
+    struct is_ordered_container<map<Key, T, Compare>> : std::true_type {};
+  }
 } // namespace cu_stl

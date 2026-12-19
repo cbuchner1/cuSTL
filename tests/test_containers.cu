@@ -7,10 +7,17 @@
 // malloc fallback otherwise. The latter lets the sequential container logic be
 // exercised on machines without a GPU.
 
+#include <cu_stl/array>
+#include <cu_stl/deque>
+#include <cu_stl/forward_list>
 #include <cu_stl/list>
 #include <cu_stl/map>
 #include <cu_stl/set>
+#include <cu_stl/string>
+#include <cu_stl/string_view>
 #include <cu_stl/type_traits>
+#include <cu_stl/unordered_map>
+#include <cu_stl/unordered_set>
 #include <cu_stl/vector>
 
 #include <gtest/gtest.h>
@@ -883,4 +890,654 @@ TEST(HostContainers, ConcurrentVectorSnapshot)
 TEST(HostContainers, ConcurrentMap)
 {
   test_concurrent_map();
+}
+
+
+TEST(HostContainers, ValueComparisons)
+{
+  cu_stl::vector<int> vector_a{1, 2, 3};
+  cu_stl::vector<int> vector_b{1, 2, 3};
+  cu_stl::vector<int> vector_c{1, 2, 4};
+  EXPECT_TRUE(vector_a == vector_b);
+  EXPECT_FALSE(vector_a != vector_b);
+  EXPECT_TRUE(vector_a < vector_c);
+  EXPECT_TRUE(vector_a <= vector_b);
+  EXPECT_TRUE(vector_c > vector_a);
+  EXPECT_TRUE(vector_c >= vector_b);
+
+  cu_stl::array<int, 3> array_a{1, 2, 3};
+  cu_stl::array<int, 3> array_b{1, 2, 3};
+  cu_stl::array<int, 3> array_c{1, 2, 4};
+  EXPECT_TRUE(array_a == array_b);
+  EXPECT_TRUE(array_a < array_c);
+  EXPECT_TRUE(array_c >= array_b);
+
+  cu_stl::deque<int> deque_a;
+  deque_a.push_back(1);
+  deque_a.push_back(2);
+  cu_stl::deque<int> deque_b;
+  deque_b.push_back(1);
+  deque_b.push_back(2);
+  EXPECT_TRUE(deque_a == deque_b);
+
+  cu_stl::list<int> list_a;
+  list_a.push_back(1);
+  list_a.push_back(2);
+  cu_stl::list<int> list_b;
+  list_b.push_back(1);
+  list_b.push_back(2);
+  EXPECT_TRUE(list_a == list_b);
+
+  cu_stl::forward_list<int> forward_a{1, 2};
+  cu_stl::forward_list<int> forward_b{1, 2};
+  EXPECT_TRUE(forward_a == forward_b);
+
+  cu_stl::map<int, int> map_a;
+  map_a.emplace(1, 10);
+  map_a.emplace(2, 20);
+  cu_stl::map<int, int> map_b;
+  map_b.emplace(1, 10);
+  map_b.emplace(2, 20);
+  cu_stl::map<int, int> map_c;
+  map_c.emplace(1, 10);
+  map_c.emplace(2, 21);
+  EXPECT_TRUE(map_a == map_b);
+  EXPECT_TRUE(map_a < map_c);
+
+  cu_stl::set<int> set_a;
+  set_a.insert(2);
+  set_a.insert(1);
+  cu_stl::set<int> set_b;
+  set_b.insert(1);
+  set_b.insert(2);
+  EXPECT_TRUE(set_a == set_b);
+
+  cu_stl::unordered_map<int, int> unordered_a;
+  unordered_a[1] = 10;
+  unordered_a[2] = 20;
+  cu_stl::unordered_map<int, int> unordered_b;
+  unordered_b[2] = 20;
+  unordered_b[1] = 10;
+  cu_stl::unordered_map<int, int> unordered_c;
+  unordered_c[1] = 10;
+  unordered_c[2] = 21;
+  EXPECT_TRUE(unordered_a == unordered_b);
+  EXPECT_TRUE(unordered_a != unordered_c);
+
+  cu_stl::multimap<int, int> multimap_a;
+  multimap_a.emplace(1, 10);
+  multimap_a.emplace(1, 11);
+  cu_stl::multimap<int, int> multimap_b;
+  multimap_b.emplace(1, 10);
+  multimap_b.emplace(1, 11);
+  cu_stl::multimap<int, int> multimap_c;
+  multimap_c.emplace(1, 10);
+  multimap_c.emplace(1, 12);
+  EXPECT_TRUE(multimap_a == multimap_b);
+  EXPECT_TRUE(multimap_a < multimap_c);
+
+  cu_stl::multiset<int> multiset_a{1, 1, 2};
+  cu_stl::multiset<int> multiset_b{1, 2, 1};
+  cu_stl::multiset<int> multiset_c{1, 2, 2};
+  EXPECT_TRUE(multiset_a == multiset_b);
+  EXPECT_TRUE(multiset_a < multiset_c);
+
+  cu_stl::unordered_multimap<int, int> unordered_multimap_a;
+  unordered_multimap_a.emplace(1, 10);
+  unordered_multimap_a.emplace(1, 11);
+  cu_stl::unordered_multimap<int, int> unordered_multimap_b;
+  unordered_multimap_b.emplace(1, 11);
+  unordered_multimap_b.emplace(1, 10);
+  EXPECT_TRUE(unordered_multimap_a == unordered_multimap_b);
+
+  cu_stl::unordered_multiset<int> multi_a{1, 1, 2};
+  cu_stl::unordered_multiset<int> multi_b{1, 2, 1};
+  cu_stl::unordered_multiset<int> multi_c{1, 2, 2};
+  EXPECT_TRUE(multi_a == multi_b);
+  EXPECT_TRUE(multi_a != multi_c);
+}
+
+
+TEST(HostContainers, VectorRangeOperations)
+{
+  int source[] = {3, 4, 5};
+  cu_stl::vector<int> values(source, source + 3);
+  ASSERT_EQ(values.size(), 3U);
+  EXPECT_TRUE(values == cu_stl::vector<int>({3, 4, 5}));
+
+  values.assign(source, source + 3);
+  EXPECT_TRUE(values == cu_stl::vector<int>({3, 4, 5}));
+
+  values.assign(2, 9);
+  EXPECT_TRUE(values == cu_stl::vector<int>({9, 9}));
+
+  values.assign(cu_stl::initializer_list<int>{1, 2, 3});
+  EXPECT_TRUE(values == cu_stl::vector<int>({1, 2, 3}));
+
+  auto inserted = values.insert(values.begin() + 1, source, source + 3);
+  EXPECT_EQ(inserted, values.begin() + 1);
+  EXPECT_TRUE(values == cu_stl::vector<int>({1, 3, 4, 5, 2, 3}));
+
+  inserted = values.insert(values.end(), 2, 7);
+  EXPECT_EQ(inserted, values.begin() + 6);
+  EXPECT_TRUE(values == cu_stl::vector<int>({1, 3, 4, 5, 2, 3, 7, 7}));
+
+  inserted = values.insert(values.end(), cu_stl::initializer_list<int>{8, 9});
+  EXPECT_EQ(inserted, values.begin() + 8);
+  EXPECT_TRUE(values ==
+              cu_stl::vector<int>({1, 3, 4, 5, 2, 3, 7, 7, 8, 9}));
+
+  values.assign(cu_stl::initializer_list<int>{});
+  EXPECT_TRUE(values.empty());
+}
+
+
+TEST(HostContainers, SequenceRangeOperations)
+{
+  int source[] = {3, 4, 5};
+
+  cu_stl::deque<int> deque_values(source, source + 3);
+  ASSERT_EQ(deque_values.size(), 3U);
+  deque_values.assign(2, 9);
+  EXPECT_TRUE(deque_values == cu_stl::deque<int>({9, 9}));
+  deque_values.assign(source, source + 3);
+  auto deque_inserted =
+      deque_values.insert(deque_values.begin() + 1, source, source + 3);
+  EXPECT_EQ(*deque_inserted, 3);
+  EXPECT_TRUE(deque_values == cu_stl::deque<int>({3, 3, 4, 5, 4, 5}));
+
+  cu_stl::list<int> list_values(source, source + 3);
+  ASSERT_EQ(list_values.size(), 3U);
+  list_values.assign(2, 9);
+  EXPECT_EQ(list_values.size(), 2U);
+  list_values.assign(source, source + 3);
+  auto list_inserted =
+      list_values.insert(cu_stl::next(list_values.begin()), source, source + 3);
+  EXPECT_EQ(*list_inserted, 3);
+  EXPECT_EQ(list_values.size(), 6U);
+  list_values.insert(list_values.end(), 2, 7);
+  EXPECT_EQ(list_values.size(), 8U);
+  list_values.insert(list_values.end(), cu_stl::initializer_list<int>{8, 9});
+  EXPECT_EQ(list_values.size(), 10U);
+
+  cu_stl::forward_list<int> forward_values(source, source + 3);
+  ASSERT_EQ(forward_values.size(), 3U);
+  forward_values.assign(2, 9);
+  EXPECT_EQ(forward_values.size(), 2U);
+  forward_values.assign(source, source + 3);
+  auto forward_inserted = forward_values.insert_after(
+      forward_values.before_begin(), source, source + 3);
+  EXPECT_EQ(*forward_inserted, 5);
+  EXPECT_EQ(forward_values.size(), 6U);
+  forward_values.insert_after(forward_values.before_begin(),
+                              cu_stl::initializer_list<int>{1, 2});
+  EXPECT_EQ(forward_values.size(), 8U);
+
+  const char characters[] = {'a', 'b', 'c'};
+  cu_stl::string text(characters, characters + 3);
+  EXPECT_EQ(text, cu_stl::string("abc"));
+  text.assign(characters, characters + 3);
+  EXPECT_EQ(text, cu_stl::string("abc"));
+
+  bool bits[] = {true, false, true};
+  cu_stl::vector<bool> bool_values(bits, bits + 3);
+  ASSERT_EQ(bool_values.size(), 3U);
+  bool_values.assign(2, true);
+  EXPECT_TRUE(bool_values == cu_stl::vector<bool>({true, true}));
+  bool_values.assign(bits, bits + 3);
+  auto bool_inserted =
+      bool_values.insert(bool_values.begin() + 1, bits, bits + 3);
+  EXPECT_TRUE(*bool_inserted);
+  EXPECT_EQ(bool_values.size(), 6U);
+  bool_values.insert(bool_values.end(), 2, false);
+  EXPECT_EQ(bool_values.size(), 8U);
+}
+
+
+TEST(HostContainers, AssociativeRangeOperations)
+{
+  int keys[] = {3, 1, 2};
+  cu_stl::set<int> set_values(keys, keys + 3);
+  EXPECT_EQ(set_values.size(), 3U);
+  set_values.insert(keys, keys + 3);
+  EXPECT_EQ(set_values.size(), 3U);
+  set_values.insert(cu_stl::initializer_list<int>{4, 5});
+  EXPECT_EQ(set_values.size(), 5U);
+
+  cu_stl::multiset<int> multiset_values;
+  multiset_values.insert(keys, keys + 3);
+  EXPECT_EQ(multiset_values.size(), 3U);
+  multiset_values.insert(cu_stl::initializer_list<int>{3, 3});
+  EXPECT_EQ(multiset_values.size(), 5U);
+
+  cu_stl::pair<const int, int> entries[] = {{1, 10}, {2, 20}};
+  cu_stl::map<int, int> map_values(entries, entries + 2);
+  EXPECT_EQ(map_values.size(), 2U);
+  map_values.insert(entries, entries + 2);
+  EXPECT_EQ(map_values.size(), 2U);
+  map_values.insert(cu_stl::initializer_list<cu_stl::pair<const int, int>>{
+      {3, 30}});
+  EXPECT_EQ(map_values.size(), 3U);
+
+  cu_stl::multimap<int, int> multimap_values(entries, entries + 2);
+  multimap_values.insert(entries, entries + 2);
+  EXPECT_EQ(multimap_values.size(), 4U);
+
+  cu_stl::unordered_set<int> unordered_set_values(keys, keys + 3);
+  EXPECT_EQ(unordered_set_values.size(), 3U);
+  unordered_set_values.insert(keys, keys + 3);
+  EXPECT_EQ(unordered_set_values.size(), 3U);
+  unordered_set_values.insert(cu_stl::initializer_list<int>{4, 5});
+  EXPECT_EQ(unordered_set_values.size(), 5U);
+
+  cu_stl::unordered_multiset<int> unordered_multiset_values;
+  unordered_multiset_values.insert(keys, keys + 3);
+  EXPECT_EQ(unordered_multiset_values.size(), 3U);
+  unordered_multiset_values.insert(cu_stl::initializer_list<int>{3, 3});
+  EXPECT_EQ(unordered_multiset_values.size(), 5U);
+
+  cu_stl::unordered_map<int, int> unordered_map_values(entries, entries + 2);
+  EXPECT_EQ(unordered_map_values.size(), 2U);
+  unordered_map_values.insert(entries, entries + 2);
+  EXPECT_EQ(unordered_map_values.size(), 2U);
+  unordered_map_values.insert(
+      cu_stl::initializer_list<cu_stl::pair<const int, int>>{{3, 30}});
+  EXPECT_EQ(unordered_map_values.size(), 3U);
+
+  cu_stl::unordered_multimap<int, int> unordered_multimap_values(
+      entries, entries + 2);
+  unordered_multimap_values.insert(entries, entries + 2);
+  EXPECT_EQ(unordered_multimap_values.size(), 4U);
+}
+
+
+TEST(HostContainers, ListAndForwardListAlgorithms)
+{
+  auto check = [](const auto& container, const int* expected, int count) {
+    int index = 0;
+    for(const int value : container)
+    {
+      ASSERT_LT(index, count);
+      EXPECT_EQ(value, expected[index]);
+      ++index;
+    }
+    EXPECT_EQ(index, count);
+  };
+
+  cu_stl::list<int> list_values{4, 1, 3, 2, 3};
+  list_values.sort();
+  const int expected_sorted[] = {1, 2, 3, 3, 4};
+  check(list_values, expected_sorted, 5);
+  list_values.unique();
+  const int expected_unique[] = {1, 2, 3, 4};
+  check(list_values, expected_unique, 4);
+  list_values.reverse();
+  const int expected_reversed[] = {4, 3, 2, 1};
+  check(list_values, expected_reversed, 4);
+  list_values.remove(3);
+  const int expected_removed[] = {4, 2, 1};
+  check(list_values, expected_removed, 3);
+
+  cu_stl::list<int> list_left{1, 3, 5};
+  cu_stl::list<int> list_right{2, 4, 6};
+  list_left.merge(list_right);
+  const int expected_merged[] = {1, 2, 3, 4, 5, 6};
+  check(list_left, expected_merged, 6);
+  EXPECT_TRUE(list_right.empty());
+
+  cu_stl::list<int> descending{1, 3, 2};
+  descending.sort(cu_stl::greater<int>());
+  const int expected_descending[] = {3, 2, 1};
+  check(descending, expected_descending, 3);
+
+  cu_stl::forward_list<int> forward_values{4, 1, 3, 2, 3};
+  forward_values.sort();
+  check(forward_values, expected_sorted, 5);
+  forward_values.unique();
+  check(forward_values, expected_unique, 4);
+  forward_values.reverse();
+  check(forward_values, expected_reversed, 4);
+  forward_values.remove(3);
+  check(forward_values, expected_removed, 3);
+
+  cu_stl::forward_list<int> forward_left{1, 3, 5};
+  cu_stl::forward_list<int> forward_right{2, 4, 6};
+  forward_left.merge(forward_right);
+  check(forward_left, expected_merged, 6);
+  EXPECT_TRUE(forward_right.empty());
+}
+
+
+TEST(HostContainers, ListSpliceAlgorithms)
+{
+  cu_stl::list<int> list_a{1, 2, 3};
+  cu_stl::list<int> list_b{4, 5};
+  list_a.splice(list_a.end(), list_b);
+  EXPECT_EQ(list_a.size(), 5U);
+  EXPECT_TRUE(list_b.empty());
+  EXPECT_EQ(list_a.front(), 1);
+  EXPECT_EQ(list_a.back(), 5);
+
+  cu_stl::list<int> list_c{10, 20, 30};
+  list_c.splice(list_c.begin(), list_c, cu_stl::next(list_c.begin()));
+  EXPECT_EQ(list_c.front(), 20);
+  EXPECT_EQ(list_c.back(), 30);
+  EXPECT_EQ(list_c.size(), 3U);
+
+  cu_stl::list<int> list_d{1, 2, 3, 4, 5};
+  cu_stl::list<int> list_e{6, 7};
+  list_d.splice(list_d.begin(), list_e, list_e.begin(), list_e.end());
+  EXPECT_EQ(list_d.size(), 7U);
+  EXPECT_TRUE(list_e.empty());
+  EXPECT_EQ(list_d.front(), 6);
+  EXPECT_EQ(list_d.back(), 5);
+
+  cu_stl::forward_list<int> forward_a{1, 2, 3};
+  cu_stl::forward_list<int> forward_b{4, 5};
+  forward_a.splice_after(forward_a.before_begin(), forward_b);
+  EXPECT_EQ(forward_a.size(), 5U);
+  EXPECT_TRUE(forward_b.empty());
+  EXPECT_EQ(forward_a.front(), 4);
+
+  cu_stl::forward_list<int> forward_c{1, 2, 3};
+  forward_c.splice_after(forward_c.before_begin(), forward_c,
+                         forward_c.begin());
+  EXPECT_EQ(forward_c.front(), 2);
+  EXPECT_EQ(forward_c.size(), 3U);
+
+  cu_stl::forward_list<int> forward_d{1, 2, 3, 4, 5};
+  cu_stl::forward_list<int> forward_e{6, 7};
+  forward_d.splice_after(forward_d.before_begin(), forward_e,
+                         forward_e.before_begin(), forward_e.end());
+  EXPECT_EQ(forward_d.size(), 7U);
+  EXPECT_TRUE(forward_e.empty());
+  EXPECT_EQ(forward_d.front(), 6);
+}
+
+
+TEST(HostContainers, ModernAssociativeInsertion)
+{
+  cu_stl::map<int, int> map_values;
+  auto result = map_values.try_emplace(1, 10);
+  EXPECT_TRUE(result.second);
+  EXPECT_EQ(result.first->second, 10);
+  result = map_values.try_emplace(1, 20);
+  EXPECT_FALSE(result.second);
+  EXPECT_EQ(map_values[1], 10);
+  result = map_values.insert_or_assign(1, 30);
+  EXPECT_FALSE(result.second);
+  EXPECT_EQ(map_values[1], 30);
+  result = map_values.insert_or_assign(2, 40);
+  EXPECT_TRUE(result.second);
+  auto hint_iterator = map_values.emplace_hint(map_values.end(), 3, 50);
+  EXPECT_EQ(hint_iterator->first, 3);
+  EXPECT_EQ(hint_iterator->second, 50);
+  auto inserted_iterator = map_values.insert(
+      map_values.end(), cu_stl::pair<const int, int>(4, 60));
+  EXPECT_EQ(inserted_iterator->second, 60);
+  EXPECT_TRUE(map_values.value_comp()(cu_stl::pair<const int, int>(1, 0),
+                                      cu_stl::pair<const int, int>(2, 0)));
+
+  cu_stl::set<int> set_values;
+  auto set_inserted = set_values.insert(set_values.end(), 5);
+  EXPECT_EQ(*set_inserted, 5);
+  auto set_emplaced = set_values.emplace_hint(set_values.end(), 6);
+  EXPECT_EQ(*set_emplaced, 6);
+  EXPECT_TRUE(set_values.value_comp()(5, 6));
+
+  cu_stl::multimap<int, int> multimap_values;
+  multimap_values.insert(multimap_values.end(),
+                         cu_stl::pair<const int, int>(1, 10));
+  multimap_values.emplace_hint(multimap_values.end(), 1, 20);
+  EXPECT_EQ(multimap_values.size(), 2U);
+  EXPECT_TRUE(multimap_values.value_comp()(
+      cu_stl::pair<const int, int>(1, 0),
+      cu_stl::pair<const int, int>(2, 0)));
+
+  cu_stl::multiset<int> multiset_values;
+  multiset_values.insert(multiset_values.end(), 4);
+  multiset_values.emplace_hint(multiset_values.end(), 4);
+  EXPECT_EQ(multiset_values.size(), 2U);
+  EXPECT_TRUE(multiset_values.value_comp()(4, 5));
+
+  cu_stl::unordered_map<int, int> unordered_map_values;
+  auto unordered_result = unordered_map_values.try_emplace(1, 10);
+  EXPECT_TRUE(unordered_result.second);
+  unordered_result = unordered_map_values.try_emplace(1, 20);
+  EXPECT_FALSE(unordered_result.second);
+  EXPECT_EQ(unordered_map_values[1], 10);
+  unordered_result = unordered_map_values.insert_or_assign(1, 30);
+  EXPECT_FALSE(unordered_result.second);
+  EXPECT_EQ(unordered_map_values[1], 30);
+  auto unordered_hint =
+      unordered_map_values.emplace_hint(unordered_map_values.end(), 2, 40);
+  EXPECT_EQ(unordered_hint->second, 40);
+  auto unordered_inserted = unordered_map_values.insert(
+      unordered_map_values.end(), cu_stl::pair<const int, int>(3, 50));
+  EXPECT_EQ(unordered_inserted->second, 50);
+
+  cu_stl::unordered_set<int> unordered_set_values;
+  unordered_set_values.insert(unordered_set_values.end(), 5);
+  unordered_set_values.emplace_hint(unordered_set_values.end(), 6);
+  EXPECT_EQ(unordered_set_values.size(), 2U);
+}
+
+
+TEST(HostContainers, OrderedNodeHandlesAndMerge)
+{
+  cu_stl::map<int, int> map_values;
+  map_values.emplace(1, 10);
+  map_values.emplace(2, 20);
+  auto handle = map_values.extract(1);
+  ASSERT_FALSE(handle.empty());
+  EXPECT_EQ(handle.key(), 1);
+  EXPECT_EQ(handle.mapped(), 10);
+  handle.mapped() = 11;
+  auto inserted = map_values.insert(cu_stl::move(handle));
+  EXPECT_TRUE(inserted.inserted);
+  EXPECT_TRUE(handle.empty());
+  EXPECT_EQ(map_values[1], 11);
+
+  auto other_handle = map_values.extract(map_values.begin());
+  auto hint_inserted = map_values.insert(map_values.end(),
+                                         cu_stl::move(other_handle));
+  EXPECT_EQ(hint_inserted->first, 1);
+
+  cu_stl::map<int, int> map_left;
+  map_left.emplace(1, 10);
+  map_left.emplace(2, 20);
+  cu_stl::map<int, int> map_right;
+  map_right.emplace(2, 200);
+  map_right.emplace(3, 30);
+  map_left.merge(map_right);
+  EXPECT_EQ(map_left.size(), 3U);
+  EXPECT_EQ(map_right.size(), 1U);
+  EXPECT_EQ(map_left[3], 30);
+  EXPECT_EQ(map_right[2], 200);
+
+  cu_stl::set<int> set_left{1, 2};
+  cu_stl::set<int> set_right{2, 3};
+  auto set_handle = set_left.extract(1);
+  EXPECT_EQ(set_handle.value(), 1);
+  auto set_inserted = set_right.insert(cu_stl::move(set_handle));
+  EXPECT_TRUE(set_inserted.inserted);
+  set_left.merge(set_right);
+  EXPECT_EQ(set_left.size(), 3U);
+  EXPECT_EQ(set_right.size(), 1U);
+
+  cu_stl::multimap<int, int> multimap_left;
+  multimap_left.emplace(1, 10);
+  multimap_left.emplace(2, 20);
+  cu_stl::multimap<int, int> multimap_right;
+  multimap_right.emplace(2, 30);
+  multimap_right.emplace(2, 40);
+  multimap_left.merge(multimap_right);
+  EXPECT_EQ(multimap_left.size(), 4U);
+  EXPECT_EQ(multimap_right.size(), 0U);
+
+  cu_stl::multiset<int> multiset_left{1, 2};
+  cu_stl::multiset<int> multiset_right{2, 3};
+  multiset_left.merge(multiset_right);
+  EXPECT_EQ(multiset_left.size(), 4U);
+  EXPECT_EQ(multiset_right.size(), 0U);
+
+  cu_stl::map<int, int> cross_map;
+  cross_map.emplace(1, 10);
+  cu_stl::multimap<int, int> cross_multimap;
+  cross_multimap.emplace(2, 20);
+  cross_multimap.emplace(2, 30);
+  cross_map.merge(cross_multimap);
+  EXPECT_EQ(cross_map.size(), 2U);
+  EXPECT_EQ(cross_multimap.size(), 1U);
+
+  cu_stl::multimap<int, int> multimap_destination;
+  multimap_destination.emplace(1, 10);
+  cu_stl::map<int, int> map_source;
+  map_source.emplace(2, 20);
+  multimap_destination.merge(map_source);
+  EXPECT_EQ(multimap_destination.size(), 2U);
+  EXPECT_TRUE(map_source.empty());
+
+  cu_stl::set<int> cross_set{1};
+  cu_stl::multiset<int> cross_multiset{2, 2};
+  cross_set.merge(cross_multiset);
+  EXPECT_EQ(cross_set.size(), 2U);
+  EXPECT_EQ(cross_multiset.size(), 1U);
+
+  cu_stl::multiset<int> multiset_destination{1};
+  cu_stl::set<int> set_source{2};
+  multiset_destination.merge(set_source);
+  EXPECT_EQ(multiset_destination.size(), 2U);
+  EXPECT_TRUE(set_source.empty());
+}
+
+
+TEST(HostContainers, UnorderedNodeHandlesAndMerge)
+{
+  cu_stl::unordered_map<int, int> map_values;
+  map_values.emplace(1, 10);
+  map_values.emplace(2, 20);
+  auto handle = map_values.extract(1);
+  ASSERT_FALSE(handle.empty());
+  EXPECT_EQ(handle.mapped(), 10);
+  handle.mapped() = 11;
+  auto inserted = map_values.insert(cu_stl::move(handle));
+  EXPECT_TRUE(inserted.inserted);
+  EXPECT_TRUE(handle.empty());
+  EXPECT_EQ(map_values[1], 11);
+
+  cu_stl::unordered_map<int, int> map_left;
+  map_left.emplace(1, 10);
+  map_left.emplace(2, 20);
+  cu_stl::unordered_map<int, int> map_right;
+  map_right.emplace(2, 200);
+  map_right.emplace(3, 30);
+  map_left.merge(map_right);
+  EXPECT_EQ(map_left.size(), 3U);
+  EXPECT_EQ(map_right.size(), 1U);
+  EXPECT_EQ(map_left[3], 30);
+  EXPECT_EQ(map_right[2], 200);
+
+  cu_stl::unordered_set<int> set_left{1, 2};
+  cu_stl::unordered_set<int> set_right{2, 3};
+  auto set_handle = set_left.extract(1);
+  ASSERT_FALSE(set_handle.empty());
+  auto set_inserted = set_right.insert(cu_stl::move(set_handle));
+  EXPECT_TRUE(set_inserted.inserted);
+  set_left.merge(set_right);
+  EXPECT_EQ(set_left.size(), 3U);
+  EXPECT_EQ(set_right.size(), 1U);
+
+  cu_stl::unordered_multimap<int, int> multimap_left;
+  multimap_left.emplace(1, 10);
+  multimap_left.emplace(2, 20);
+  cu_stl::unordered_multimap<int, int> multimap_right;
+  multimap_right.emplace(2, 30);
+  multimap_left.merge(multimap_right);
+  EXPECT_EQ(multimap_left.size(), 3U);
+  EXPECT_TRUE(multimap_right.empty());
+
+  cu_stl::unordered_multiset<int> multiset_left{1, 2};
+  cu_stl::unordered_multiset<int> multiset_right{2, 3};
+  multiset_left.merge(multiset_right);
+  EXPECT_EQ(multiset_left.size(), 4U);
+  EXPECT_TRUE(multiset_right.empty());
+}
+
+
+TEST(HostContainers, StringSearchAndConversions)
+{
+  cu_stl::string text("hello world");
+  EXPECT_EQ(text.find_first_of("ol"), 2U);
+  EXPECT_EQ(text.find_first_of('o'), 4U);
+  EXPECT_EQ(text.find_last_of("ol"), 9U);
+  EXPECT_EQ(text.find_last_of('o'), 7U);
+  EXPECT_EQ(text.find_first_not_of("hel"), 4U);
+  EXPECT_EQ(text.find_last_not_of("dl"), 8U);
+  EXPECT_EQ(text.rfind("l"), 9U);
+  EXPECT_EQ(text.rfind('o'), 7U);
+  EXPECT_TRUE(text.starts_with("hello"));
+  EXPECT_TRUE(text.ends_with("world"));
+  EXPECT_TRUE(text.starts_with('h'));
+  EXPECT_TRUE(text.ends_with('d'));
+  EXPECT_TRUE(text.contains("lo w"));
+  EXPECT_TRUE(text.contains('w'));
+
+  cu_stl::string_view view(text.c_str(), text.size());
+  EXPECT_EQ(view.find_first_of("ol"), 2U);
+  EXPECT_EQ(view.find_last_of("ol"), 9U);
+  EXPECT_EQ(view.find_first_not_of("hel"), 4U);
+  EXPECT_EQ(view.find_last_not_of("dl"), 8U);
+  EXPECT_TRUE(view.contains("lo w"));
+  EXPECT_TRUE(view.contains('w'));
+
+  EXPECT_EQ(cu_stl::to_string(0), cu_stl::string("0"));
+  EXPECT_EQ(cu_stl::to_string(123), cu_stl::string("123"));
+  EXPECT_EQ(cu_stl::to_string(-45), cu_stl::string("-45"));
+  EXPECT_EQ(cu_stl::to_string(0ULL), cu_stl::string("0"));
+}
+
+
+TEST(HostContainers, MultiNodeHandles)
+{
+  cu_stl::multimap<int, int> multimap_values;
+  multimap_values.emplace(1, 10);
+  multimap_values.emplace(2, 20);
+  auto multimap_handle = multimap_values.extract(1);
+  ASSERT_FALSE(multimap_handle.empty());
+  EXPECT_EQ(multimap_handle.mapped(), 10);
+  multimap_handle.mapped() = 11;
+  auto multimap_inserted = multimap_values.insert(cu_stl::move(multimap_handle));
+  EXPECT_EQ(multimap_inserted->first, 1);
+  EXPECT_EQ(multimap_inserted->second, 11);
+  EXPECT_EQ(multimap_values.size(), 2U);
+
+  cu_stl::multiset<int> multiset_values{1, 2};
+  auto multiset_handle = multiset_values.extract(1);
+  ASSERT_FALSE(multiset_handle.empty());
+  EXPECT_EQ(multiset_handle.value(), 1);
+  auto multiset_inserted = multiset_values.insert(cu_stl::move(multiset_handle));
+  EXPECT_EQ(*multiset_inserted, 1);
+  EXPECT_EQ(multiset_values.size(), 2U);
+
+  cu_stl::unordered_multimap<int, int> unordered_multimap_values;
+  unordered_multimap_values.emplace(1, 10);
+  unordered_multimap_values.emplace(2, 20);
+  auto unordered_multimap_handle = unordered_multimap_values.extract(1);
+  ASSERT_FALSE(unordered_multimap_handle.empty());
+  EXPECT_EQ(unordered_multimap_handle.mapped(), 10);
+  unordered_multimap_handle.mapped() = 11;
+  auto unordered_multimap_inserted =
+      unordered_multimap_values.insert(cu_stl::move(unordered_multimap_handle));
+  EXPECT_EQ(unordered_multimap_inserted->second, 11);
+  EXPECT_EQ(unordered_multimap_values.size(), 2U);
+
+  cu_stl::unordered_multiset<int> unordered_multiset_values{1, 2};
+  auto unordered_multiset_handle = unordered_multiset_values.extract(1);
+  ASSERT_FALSE(unordered_multiset_handle.empty());
+  EXPECT_EQ(unordered_multiset_handle.value(), 1);
+  auto unordered_multiset_inserted =
+      unordered_multiset_values.insert(cu_stl::move(unordered_multiset_handle));
+  EXPECT_EQ(*unordered_multiset_inserted, 1);
+  EXPECT_EQ(unordered_multiset_values.size(), 2U);
 }

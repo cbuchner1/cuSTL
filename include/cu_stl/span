@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/config.hpp"
+#include "detail/errors.hpp"
+#include <cu_stl/array>
+#include <cu_stl/type_traits>
+#include <cu_stl/utility>
+
+#include <cstddef>
+#include <type_traits>
+
+namespace cu_stl
+{
+  inline constexpr std::size_t dynamic_extent = static_cast<std::size_t>(-1);
+
+  template<class T, std::size_t Extent = dynamic_extent>
+  class span
+  {
+  public:
+    using element_type = T;
+    using value_type = remove_cv_t<T>;
+    using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+    using pointer = T*;
+    using const_pointer = const T*;
+    using reference = T&;
+    using const_reference = const T&;
+    using iterator = T*;
+    using const_iterator = const T*;
+    using reverse_iterator = cu_stl::reverse_iterator<iterator>;
+    using const_reverse_iterator = cu_stl::reverse_iterator<const_iterator>;
+
+    static constexpr size_type extent = Extent;
+
+    __host__ __device__ constexpr span() noexcept : data_(nullptr), size_(0)
+    {
+      static_assert(Extent == 0 || Extent == dynamic_extent,
+                    "cu_stl::span default construction requires extent 0 or "
+                    "dynamic_extent");
+    }
+
+    __host__ __device__ constexpr span(pointer data, size_type count) noexcept
+        : data_(data), size_(count)
+    {
+      if constexpr(Extent != dynamic_extent)
+      {
+        if(count != Extent)
+          detail::fail_out_of_range("cu_stl::span: extent mismatch");
+      }
+    }
+
+    __host__ __device__ constexpr span(pointer first, pointer last) noexcept
+        : span(first, static_cast<size_type>(last - first))
+    {
+    }
+
+    template<std::size_t N>
+    __host__ __device__ constexpr span(T (&array)[N]) noexcept
+        : span(array, N)
+    {
+      static_assert(Extent == dynamic_extent || Extent == N,
+                    "cu_stl::span extent mismatch");
+    }
+
+    template<class U, std::size_t N>
+    __host__ __device__ constexpr span(array<U, N>& source) noexcept
+        : span(source.data(), source.size())
+    {
+      static_assert(Extent == dynamic_extent || Extent == N,
+                    "cu_stl::span extent mismatch");
+    }
+
+    template<class U, std::size_t N>
+    __host__ __device__ constexpr span(const array<U, N>& source) noexcept
+        : span(source.data(), source.size())
+    {
+      static_assert(Extent == dynamic_extent || Extent == N,
+                    "cu_stl::span extent mismatch");
+    }
+
+    __host__ __device__ constexpr span(const span&) noexcept = default;
+    __host__ __device__ constexpr span& operator=(const span&) noexcept =
+        default;
+
+    __host__ __device__ constexpr pointer data() const noexcept
+    {
+      return data_;
+    }
+
+    __host__ __device__ constexpr size_type size() const noexcept
+    {
+      return size_;
+    }
+
+    __host__ __device__ constexpr bool empty() const noexcept
+    {
+      return size_ == 0;
+    }
+
+    __host__ __device__ constexpr size_type size_bytes() const noexcept
+    {
+      return size_ * sizeof(T);
+    }
+
+    __host__ __device__ constexpr reference operator[](size_type index) const
+    {
+      return data_[index];
+    }
+
+    __host__ __device__ constexpr reference front() const
+    {
+      return data_[0];
+    }
+
+    __host__ __device__ constexpr reference back() const
+    {
+      return data_[size_ - 1];
+    }
+
+    __host__ __device__ constexpr iterator begin() const noexcept
+    {
+      return data_;
+    }
+
+    __host__ __device__ constexpr iterator end() const noexcept
+    {
+      return data_ + size_;
+    }
+
+    __host__ __device__ constexpr reverse_iterator rbegin() const noexcept
+    {
+      return reverse_iterator(end());
+    }
+
+    __host__ __device__ constexpr reverse_iterator rend() const noexcept
+    {
+      return reverse_iterator(begin());
+    }
+
+    __host__ __device__ constexpr span<T, dynamic_extent> first(
+        size_type count) const
+    {
+      if(count > size_)
+        detail::fail_out_of_range("cu_stl::span::first: count out of range");
+      return span<T, dynamic_extent>(data_, count);
+    }
+
+    __host__ __device__ constexpr span<T, dynamic_extent> last(
+        size_type count) const
+    {
+      if(count > size_)
+        detail::fail_out_of_range("cu_stl::span::last: count out of range");
+      return span<T, dynamic_extent>(data_ + size_ - count, count);
+    }
+
+    __host__ __device__ constexpr span<T, dynamic_extent> subspan(
+        size_type offset, size_type count = dynamic_extent) const
+    {
+      if(offset > size_)
+        detail::fail_out_of_range("cu_stl::span::subspan: offset out of range");
+      const size_type available = size_ - offset;
+      const size_type actual = count == dynamic_extent ? available : count;
+      if(actual > available)
+        detail::fail_out_of_range("cu_stl::span::subspan: count out of range");
+      return span<T, dynamic_extent>(data_ + offset, actual);
+    }
+
+  private:
+    pointer data_;
+    size_type size_;
+  };
+} // namespace cu_stl

@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "detail/container_compare.hpp"
 #include "detail/config.hpp"
 #include "detail/errors.hpp"
 #include "detail/synchronization.hpp"
@@ -510,6 +511,12 @@ namespace cu_stl
   {
     return detail::to_array_move_impl(
         cu_stl::move(values), std::make_index_sequence<N>());
+  }
+
+  namespace detail
+  {
+    template<class T, std::size_t N>
+    struct is_ordered_container<array<T, N>> : std::true_type {};
   }
 } // namespace cu_stl
 

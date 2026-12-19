@@ -686,6 +686,67 @@ namespace cu_stl
         return iterator(inserted, this, bucket);
       }
 
+      __host__ __device__ node* extract_node_unlocked(
+          const_iterator position)
+      {
+        if(position.node_ == nullptr)
+          return nullptr;
+        node* target = const_cast<node*>(position.node_);
+        unlink_node_unlocked(position.bucket_, target);
+        target->next = nullptr;
+        --size_;
+        return target;
+      }
+
+      __host__ __device__ node* extract_node_unlocked(const key_type& key)
+      {
+        if(buckets_ == nullptr)
+          return nullptr;
+        const size_type bucket = hash_(key) % bucket_count_;
+        node** link = &buckets_[bucket];
+        while(*link != nullptr)
+        {
+          node* current = *link;
+          if(equal_(key_of(current->value), key))
+          {
+            *link = current->next;
+            current->next = nullptr;
+            --size_;
+            return current;
+          }
+          link = &current->next;
+        }
+        return nullptr;
+      }
+
+      __host__ __device__ cu_stl::pair<iterator, bool>
+      insert_unique_node_unlocked(node* inserted)
+      {
+        ensure_buckets_unlocked();
+        maybe_grow_unlocked();
+        const key_type& key = key_of(inserted->value);
+        size_type bucket = 0;
+        node* existing = find_node_in_bucket_unlocked(key, bucket);
+        if(existing != nullptr)
+          return cu_stl::pair<iterator, bool>(
+              iterator(existing, this, bucket), false);
+        insert_at_bucket_head_unlocked(inserted, bucket);
+        ++size_;
+        return cu_stl::pair<iterator, bool>(
+            iterator(inserted, this, bucket), true);
+      }
+
+      __host__ __device__ iterator insert_multi_node_unlocked(node* inserted)
+      {
+        ensure_buckets_unlocked();
+        maybe_grow_unlocked();
+        const key_type& key = key_of(inserted->value);
+        const size_type bucket = hash_(key) % bucket_count_;
+        insert_multi_node_unlocked(inserted, bucket, key);
+        ++size_;
+        return iterator(inserted, this, bucket);
+      }
+
       mutable detail::system_mutex mutex_;
 
     private:

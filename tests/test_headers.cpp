@@ -8,8 +8,11 @@
 #include <cu_stl/algorithm>
 #include <cu_stl/map>
 #include <cu_stl/numeric>
+#include <cu_stl/optional>
 #include <cu_stl/queue>
+#include <cu_stl/ranges>
 #include <cu_stl/set>
+#include <cu_stl/span>
 #include <cu_stl/unordered_map>
 #include <cu_stl/unordered_set>
 
@@ -27,6 +30,9 @@ TEST(HeaderStructure, StandardHeadersExposeComponents)
   static_assert(sizeof(cu_stl::unordered_multiset<int>) > 0);
   static_assert(sizeof(cu_stl::queue<int>) > 0);
   static_assert(sizeof(cu_stl::priority_queue<int>) > 0);
+  static_assert(sizeof(cu_stl::optional<int>) > 0);
+  static_assert(sizeof(cu_stl::span<int>) > 0);
+  static_assert(cu_stl::dynamic_extent > 0);
 
   int values[4] = {0, 0, 0, 0};
   cu_stl::iota(values, values + 4, 1);

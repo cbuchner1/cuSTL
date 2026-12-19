@@ -60,6 +60,14 @@ The device overloads currently cover element-wise operations:
 - `copy_if`, `remove`, `remove_if`
 - `sort`, `stable_sort`, `partial_sort`
 
+In addition, the newer sequence/search/set/permutation algorithms
+(`unique`, `partition`, `stable_partition`, `nth_element`, `rotate`, `merge`,
+`inplace_merge`, `shuffle`, `is_sorted`, `search`, set operations,
+permutations, `copy_backward`, `for_each_n`, `clamp`, and `minmax`) are
+available with `device_single_thread`. They are serial by design; group-policy
+calls are rejected by a static_assert, and no group-policy parallel overlay is
+provided. The scalar helpers are host/device callable.
+
 `copy`, `copy_n`, `copy_if`, `transform`, `fill_n`, and `generate_n` return the
 output end iterator, matching the host overloads. `for_each` returns the
 function object after application. `remove` and `remove_if` return the new end
@@ -258,4 +266,6 @@ order; group-policy calls are rejected with a static_assert, and parallel group
 use goes through `reduce` or the scan algorithms. The
 current release covers element-wise operations, replacements/reversal, stable
 compaction/removal, sorting, reductions, scans, predicates, searches/bounds,
-element queries, comparisons, and device `iota`/`inner_product`/`reduce`.
+element queries, comparisons, and device `iota`/`inner_product`/`reduce`; the
+newer sequence/search/set/permutation algorithms are available serially with
+`device_single_thread`, and group-policy calls are rejected by a static_assert.

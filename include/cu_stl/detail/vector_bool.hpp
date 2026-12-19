@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <cu_stl/initializer_list>
 
 namespace cu_stl
@@ -281,6 +282,28 @@ namespace cu_stl
       capacity_ = values.size();
     }
 
+    template<class InputIt,
+             typename std::enable_if<!std::is_integral<InputIt>::value,
+                                     int>::type = 0>
+    __host__ __device__ vector(InputIt first, InputIt last)
+    {
+#if defined(__CUDA_ARCH__)
+      for(; first != last; ++first)
+        push_back_unlocked(static_cast<bool>(*first));
+#else
+      try
+      {
+        for(; first != last; ++first)
+          push_back_unlocked(static_cast<bool>(*first));
+      }
+      catch(...)
+      {
+        release_storage();
+        throw;
+      }
+#endif
+    }
+
     __host__ __device__ vector(const vector& other)
     {
       detail::system_lock_guard guard(other.mutex_);
@@ -331,6 +354,30 @@ namespace cu_stl
       vector replacement(values);
       swap_storage(replacement);
       return *this;
+    }
+
+    template<class InputIt,
+             typename std::enable_if<!std::is_integral<InputIt>::value,
+                                     int>::type = 0>
+    __host__ __device__ void assign(InputIt first, InputIt last)
+    {
+      vector replacement(first, last);
+      detail::system_lock_guard guard(mutex_);
+      swap_storage(replacement);
+    }
+
+    __host__ __device__ void assign(size_type count, bool value)
+    {
+      vector replacement(count, value);
+      detail::system_lock_guard guard(mutex_);
+      swap_storage(replacement);
+    }
+
+    __host__ void assign(cu_stl::initializer_list<bool> values)
+    {
+      vector replacement(values);
+      detail::system_lock_guard guard(mutex_);
+      swap_storage(replacement);
     }
 
     __host__ __device__ void swap(vector& other) noexcept
@@ -582,6 +629,33 @@ namespace cu_stl
       return insert_unlocked(index_of_unlocked(position), value);
     }
 
+    template<class InputIt,
+             typename std::enable_if<!std::is_integral<InputIt>::value,
+                                     int>::type = 0>
+    __host__ __device__ iterator insert(const_iterator position,
+                                        InputIt first, InputIt last)
+    {
+      vector values(first, last);
+      detail::system_lock_guard guard(mutex_);
+      return insert_range_unlocked(position, values);
+    }
+
+    __host__ __device__ iterator insert(const_iterator position,
+                                        size_type count, bool value)
+    {
+      vector values(count, value);
+      detail::system_lock_guard guard(mutex_);
+      return insert_range_unlocked(position, values);
+    }
+
+    __host__ iterator insert(const_iterator position,
+                             cu_stl::initializer_list<bool> values)
+    {
+      vector replacement(values);
+      detail::system_lock_guard guard(mutex_);
+      return insert_range_unlocked(position, replacement);
+    }
+
     template<class... Args>
     __host__ __device__ iterator emplace(const_iterator position, Args&&... args)
     {
@@ -768,6 +842,19 @@ namespace cu_stl
         reserve_impl(growth_capacity(size_ + 1));
       set_bit_unlocked(size_, value);
       ++size_;
+    }
+
+    __host__ __device__ iterator insert_range_unlocked(
+        const_iterator position, const vector& values)
+    {
+      const size_type result_index = index_of_unlocked(position);
+      size_type index = result_index;
+      for(size_type source = 0; source < values.size_; ++source)
+      {
+        insert_unlocked(index, values.bit_unlocked(source));
+        ++index;
+      }
+      return iterator(this, result_index);
     }
 
     __host__ __device__ iterator insert_unlocked(size_type index, bool value)

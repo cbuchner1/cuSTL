@@ -8,11 +8,15 @@
 
 #include <cu_stl/array>
 #include <cu_stl/deque>
+#include <cu_stl/functional>
 #include <cu_stl/list>
 #include <cu_stl/map>
+#include <cu_stl/optional>
 #include <cu_stl/priority_queue>
 #include <cu_stl/queue>
+#include <cu_stl/ranges>
 #include <cu_stl/set>
+#include <cu_stl/span>
 #include <cu_stl/stack>
 #include <cu_stl/vector>
 
@@ -48,6 +52,16 @@ namespace
   };
 
   int tracked::live = 0;
+
+  struct invoke_target
+  {
+    int value;
+
+    int add(int input) const
+    {
+      return value + input;
+    }
+  };
 
   struct tracked_less
   {
@@ -465,4 +479,134 @@ TEST(HostTypes, CustomComparators)
     ++index;
   }
   EXPECT_EQ(index, 3u);
+}
+
+
+TEST(HostTypes, OptionalLifecycle)
+{
+  const int live_before = tracked::live;
+  {
+    cu_stl::optional<tracked> empty;
+    EXPECT_FALSE(empty.has_value());
+    empty.emplace(5);
+    EXPECT_TRUE(empty.has_value());
+    EXPECT_EQ(empty->value, 5);
+    EXPECT_EQ(tracked::live, live_before + 1);
+
+    cu_stl::optional<tracked> copy = empty;
+    EXPECT_TRUE(copy.has_value());
+    EXPECT_EQ(copy->value, 5);
+    EXPECT_EQ(tracked::live, live_before + 2);
+
+    copy.reset();
+    EXPECT_FALSE(copy.has_value());
+    EXPECT_EQ(tracked::live, live_before + 1);
+    copy = empty;
+    EXPECT_TRUE(copy.has_value());
+    EXPECT_EQ(tracked::live, live_before + 2);
+    copy = cu_stl::nullopt;
+    EXPECT_FALSE(copy.has_value());
+    EXPECT_EQ(tracked::live, live_before + 1);
+    empty = cu_stl::nullopt;
+    EXPECT_EQ(tracked::live, live_before);
+  }
+  EXPECT_EQ(tracked::live, live_before);
+
+  cu_stl::optional<int> empty_value;
+  EXPECT_THROW(empty_value.value(), std::out_of_range);
+
+  cu_stl::optional<int> value = cu_stl::make_optional(7);
+  EXPECT_TRUE(value.has_value());
+  EXPECT_EQ(*value, 7);
+  EXPECT_EQ(value.value_or(9), 7);
+  value.reset();
+  EXPECT_FALSE(value.has_value());
+  EXPECT_EQ(value.value_or(9), 9);
+  EXPECT_TRUE(value == cu_stl::nullopt);
+}
+
+
+TEST(HostTypes, SpanView)
+{
+  int data[4] = {1, 2, 3, 4};
+  cu_stl::span<int> view(data);
+  EXPECT_EQ(view.size(), 4U);
+  EXPECT_EQ(view.front(), 1);
+  EXPECT_EQ(view.back(), 4);
+  EXPECT_EQ(view[2], 3);
+  EXPECT_FALSE(view.empty());
+
+  cu_stl::span<int, 4> fixed(data);
+  EXPECT_EQ(fixed.size(), 4U);
+  EXPECT_EQ(fixed.data(), data);
+
+  auto first = view.first(2);
+  EXPECT_EQ(first.size(), 2U);
+  EXPECT_EQ(first.back(), 2);
+  auto last = view.last(2);
+  EXPECT_EQ(last.size(), 2U);
+  EXPECT_EQ(last.front(), 3);
+  auto middle = view.subspan(1, 2);
+  EXPECT_EQ(middle.size(), 2U);
+  EXPECT_EQ(middle[0], 2);
+  EXPECT_EQ(middle[1], 3);
+
+  cu_stl::array<int, 3> values{5, 6, 7};
+  cu_stl::span<int> from_array(values);
+  EXPECT_EQ(from_array.size(), 3U);
+  EXPECT_EQ(from_array[1], 6);
+
+  const int const_data[] = {8, 9};
+  cu_stl::span<const int> const_view(const_data);
+  EXPECT_EQ(const_view.size(), 2U);
+  EXPECT_EQ(const_view[0], 8);
+}
+
+
+TEST(HostTypes, InvokeFunctionAndNotFn)
+{
+  auto lambda = [](int value) { return value * 2; };
+  EXPECT_EQ(cu_stl::invoke(lambda, 5), 10);
+  EXPECT_EQ(cu_stl::invoke_r<long>(lambda, 5), 10L);
+
+  invoke_target target{3};
+  int (invoke_target::*method)(int) const = &invoke_target::add;
+  EXPECT_EQ(cu_stl::invoke(method, target, 4), 7);
+  int invoke_target::*member = &invoke_target::value;
+  EXPECT_EQ(cu_stl::invoke(member, target), 3);
+  cu_stl::invoke(member, cu_stl::ref(target)) = 8;
+  EXPECT_EQ(target.value, 8);
+
+  EXPECT_EQ(cu_stl::identity<int>{}(9), 9);
+
+  auto negated = cu_stl::not_fn([](int value) { return value > 0; });
+  EXPECT_TRUE(negated(-1));
+  EXPECT_FALSE(negated(1));
+}
+
+
+TEST(HostTypes, RangesAndViews)
+{
+  int values[4] = {1, 2, 3, 4};
+  auto all = cu_stl::ranges::views::all(values);
+  EXPECT_EQ(cu_stl::ranges::size(all), 4U);
+  EXPECT_FALSE(cu_stl::ranges::empty(all));
+  EXPECT_EQ(cu_stl::ranges::distance(all.begin(), all.end()), 4);
+
+  int total = 0;
+  for(const int value : all)
+    total += value;
+  EXPECT_EQ(total, 10);
+
+  int transformed_total = 0;
+  auto transformed = cu_stl::ranges::views::transform(
+      all, [](int value) { return value * 2; });
+  for(const int value : transformed)
+    transformed_total += value;
+  EXPECT_EQ(transformed_total, 20);
+
+  int iota_total = 0;
+  for(const int value : cu_stl::ranges::views::iota(1, 5))
+    iota_total += value;
+  EXPECT_EQ(iota_total, 10);
 }

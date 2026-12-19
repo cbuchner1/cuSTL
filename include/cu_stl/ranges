@@ -1,0 +1,329 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/config.hpp"
+#include <cu_stl/iterator>
+#include <cu_stl/type_traits>
+#include <cu_stl/utility>
+
+#include <cstddef>
+
+namespace cu_stl
+{
+  namespace ranges
+  {
+    template<class Range>
+    __host__ __device__ constexpr auto begin(Range& range)
+        -> decltype(cu_stl::begin(range))
+    {
+      return cu_stl::begin(range);
+    }
+
+    template<class Range>
+    __host__ __device__ constexpr auto begin(const Range& range)
+        -> decltype(cu_stl::begin(range))
+    {
+      return cu_stl::begin(range);
+    }
+
+    template<class Range>
+    __host__ __device__ constexpr auto end(Range& range)
+        -> decltype(cu_stl::end(range))
+    {
+      return cu_stl::end(range);
+    }
+
+    template<class Range>
+    __host__ __device__ constexpr auto end(const Range& range)
+        -> decltype(cu_stl::end(range))
+    {
+      return cu_stl::end(range);
+    }
+
+    template<class Range>
+    __host__ __device__ constexpr auto cbegin(const Range& range)
+        -> decltype(cu_stl::cbegin(range))
+    {
+      return cu_stl::cbegin(range);
+    }
+
+    template<class Range>
+    __host__ __device__ constexpr auto cend(const Range& range)
+        -> decltype(cu_stl::cend(range))
+    {
+      return cu_stl::cend(range);
+    }
+
+    template<class Range>
+    __host__ __device__ constexpr auto size(const Range& range)
+        -> decltype(cu_stl::size(range))
+    {
+      return cu_stl::size(range);
+    }
+
+    template<class Range>
+    __host__ __device__ constexpr auto data(Range& range)
+        -> decltype(cu_stl::data(range))
+    {
+      return cu_stl::data(range);
+    }
+
+    template<class Range>
+    __host__ __device__ constexpr auto data(const Range& range)
+        -> decltype(cu_stl::data(range))
+    {
+      return cu_stl::data(range);
+    }
+
+    template<class Range>
+    __host__ __device__ constexpr bool empty(Range& range)
+    {
+      return cu_stl::begin(range) == cu_stl::end(range);
+    }
+
+    template<class Range>
+    __host__ __device__ constexpr bool empty(const Range& range)
+    {
+      return cu_stl::begin(range) == cu_stl::end(range);
+    }
+
+    template<class Iterator>
+    __host__ __device__ constexpr auto distance(Iterator first, Iterator last)
+        -> decltype(cu_stl::distance(first, last))
+    {
+      return cu_stl::distance(first, last);
+    }
+
+    template<class Range>
+    class ref_view
+    {
+      Range* range_;
+
+    public:
+      using range_type = Range;
+
+      __host__ __device__ explicit ref_view(Range& range) noexcept
+          : range_(&range)
+      {
+      }
+
+      __host__ __device__ auto begin() const
+          -> decltype(cu_stl::begin(*range_))
+      {
+        return cu_stl::begin(*range_);
+      }
+
+      __host__ __device__ auto end() const
+          -> decltype(cu_stl::end(*range_))
+      {
+        return cu_stl::end(*range_);
+      }
+
+      __host__ __device__ auto size() const
+          -> decltype(cu_stl::size(*range_))
+      {
+        return cu_stl::size(*range_);
+      }
+
+      __host__ __device__ bool empty() const
+      {
+        return begin() == end();
+      }
+    };
+
+    template<class Range>
+    __host__ __device__ constexpr ref_view<Range> all(Range& range) noexcept
+    {
+      return ref_view<Range>(range);
+    }
+
+    template<class Range>
+    __host__ __device__ constexpr ref_view<const Range> all(
+        const Range& range) noexcept
+    {
+      return ref_view<const Range>(range);
+    }
+
+    template<class W>
+    class iota_view
+    {
+    public:
+      class iterator
+      {
+      public:
+        using iterator_category = cu_stl::forward_iterator_tag;
+        using value_type = W;
+        using difference_type = std::ptrdiff_t;
+        using pointer = void;
+        using reference = W;
+
+        __host__ __device__ iterator() noexcept : value_() {}
+        __host__ __device__ explicit iterator(W value) noexcept
+            : value_(value)
+        {
+        }
+
+        __host__ __device__ W operator*() const noexcept
+        {
+          return value_;
+        }
+
+        __host__ __device__ iterator& operator++() noexcept
+        {
+          ++value_;
+          return *this;
+        }
+
+        __host__ __device__ iterator operator++(int) noexcept
+        {
+          iterator result(*this);
+          ++(*this);
+          return result;
+        }
+
+        __host__ __device__ bool operator==(const iterator& other) const noexcept
+        {
+          return value_ == other.value_;
+        }
+
+        __host__ __device__ bool operator!=(const iterator& other) const noexcept
+        {
+          return !(*this == other);
+        }
+
+      private:
+        W value_;
+      };
+
+      __host__ __device__ iota_view(W first, W last) noexcept
+          : first_(first), last_(last)
+      {
+      }
+
+      __host__ __device__ iterator begin() const noexcept
+      {
+        return iterator(first_);
+      }
+
+      __host__ __device__ iterator end() const noexcept
+      {
+        return iterator(last_);
+      }
+
+      __host__ __device__ bool empty() const noexcept
+      {
+        return first_ == last_;
+      }
+
+    private:
+      W first_;
+      W last_;
+    };
+
+    template<class W>
+    __host__ __device__ constexpr iota_view<W> iota(W first, W last) noexcept
+    {
+      return iota_view<W>(first, last);
+    }
+
+    template<class View, class Function>
+    class transform_view
+    {
+      View view_;
+      Function function_;
+
+    public:
+      class iterator
+      {
+      public:
+        using iterator_category = cu_stl::forward_iterator_tag;
+        using value_type = remove_cvref_t<decltype(
+            cu_stl::declval<Function&>()(*cu_stl::declval<
+                                          decltype(cu_stl::declval<View&>().begin())>()))>;
+        using difference_type = std::ptrdiff_t;
+        using pointer = void;
+        using reference = decltype(
+            cu_stl::declval<Function&>()(*cu_stl::declval<
+                                          decltype(cu_stl::declval<View&>().begin())>()));
+
+        __host__ __device__ iterator() noexcept
+            : view_(nullptr), current_()
+        {
+        }
+
+        __host__ __device__ iterator(const transform_view* view,
+                                     decltype(cu_stl::declval<View&>().begin())
+                                         current) noexcept
+            : view_(view), current_(current)
+        {
+        }
+
+        __host__ __device__ decltype(auto) operator*() const
+        {
+          return view_->function_(*current_);
+        }
+
+        __host__ __device__ iterator& operator++()
+        {
+          ++current_;
+          return *this;
+        }
+
+        __host__ __device__ iterator operator++(int)
+        {
+          iterator result(*this);
+          ++(*this);
+          return result;
+        }
+
+        __host__ __device__ bool operator==(const iterator& other) const
+        {
+          return current_ == other.current_;
+        }
+
+        __host__ __device__ bool operator!=(const iterator& other) const
+        {
+          return !(*this == other);
+        }
+
+      private:
+        const transform_view* view_;
+        decltype(cu_stl::declval<View&>().begin()) current_;
+      };
+
+      __host__ __device__ transform_view(View view, Function function)
+          : view_(cu_stl::move(view)), function_(cu_stl::move(function))
+      {
+      }
+
+      __host__ __device__ iterator begin() const
+      {
+        return iterator(this, view_.begin());
+      }
+
+      __host__ __device__ iterator end() const
+      {
+        return iterator(this, view_.end());
+      }
+
+    };
+
+    template<class View, class Function>
+    __host__ __device__ transform_view<View, decay_t<Function>> transform(
+        View view, Function&& function)
+    {
+      return transform_view<View, decay_t<Function>>(
+          cu_stl::move(view), cu_stl::forward<Function>(function));
+    }
+
+    namespace views
+    {
+      using cu_stl::ranges::all;
+      using cu_stl::ranges::iota;
+      using cu_stl::ranges::transform;
+    } // namespace views
+  } // namespace ranges
+} // namespace cu_stl

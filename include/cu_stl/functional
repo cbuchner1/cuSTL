@@ -263,6 +263,123 @@ namespace cu_stl
     }
   } // namespace detail
 
+  template<class T>
+  struct identity
+  {
+    using is_transparent = void;
+
+    __host__ __device__ constexpr T&& operator()(T&& value) const noexcept
+    {
+      return cu_stl::forward<T>(value);
+    }
+  };
+
+  namespace detail
+  {
+    template<class>
+    struct is_reference_wrapper : false_type
+    {
+    };
+
+    template<class T>
+    struct is_reference_wrapper<reference_wrapper<T>> : true_type
+    {
+    };
+
+    template<class F, class Object, class... Args>
+    __host__ __device__ constexpr decltype(auto) invoke_member_function(
+        F&& function, Object&& object, Args&&... args)
+    {
+      if constexpr(is_reference_wrapper<remove_cvref_t<Object>>::value)
+        return (object.get().*function)(cu_stl::forward<Args>(args)...);
+      else if constexpr(is_pointer<remove_cvref_t<Object>>::value)
+        return (((*object).*function)(cu_stl::forward<Args>(args)...));
+      else
+        return ((object.*function)(cu_stl::forward<Args>(args)...));
+    }
+
+    template<class F, class Object>
+    __host__ __device__ constexpr decltype(auto) invoke_member_object(
+        F&& function, Object&& object)
+    {
+      if constexpr(is_reference_wrapper<remove_cvref_t<Object>>::value)
+        return object.get().*function;
+      else if constexpr(is_pointer<remove_cvref_t<Object>>::value)
+        return (*object).*function;
+      else
+        return object.*function;
+    }
+  } // namespace detail
+
+  template<class F, class... Args>
+  __host__ __device__ constexpr decltype(auto) invoke(F&& function, Args&&... args)
+  {
+    if constexpr(std::is_member_function_pointer<remove_cvref_t<F>>::value)
+      return detail::invoke_member_function(
+          cu_stl::forward<F>(function), cu_stl::forward<Args>(args)...);
+    else if constexpr(std::is_member_object_pointer<remove_cvref_t<F>>::value)
+      return detail::invoke_member_object(
+          cu_stl::forward<F>(function), cu_stl::forward<Args>(args)...);
+    else
+      return cu_stl::forward<F>(function)(cu_stl::forward<Args>(args)...);
+  }
+
+  template<class R, class F, class... Args>
+  __host__ __device__ constexpr R invoke_r(F&& function, Args&&... args)
+  {
+    if constexpr(is_void<R>::value)
+      (void)cu_stl::invoke(cu_stl::forward<F>(function),
+                           cu_stl::forward<Args>(args)...);
+    else
+      return static_cast<R>(cu_stl::invoke(
+          cu_stl::forward<F>(function), cu_stl::forward<Args>(args)...));
+  }
+
+  template<class F>
+  class not_fn_wrapper
+  {
+  public:
+    __host__ __device__ explicit not_fn_wrapper(F function)
+        : function_(cu_stl::move(function))
+    {
+    }
+
+    template<class... Args>
+    __host__ __device__ bool operator()(Args&&... args) &
+    {
+      return !cu_stl::invoke(function_, cu_stl::forward<Args>(args)...);
+    }
+
+    template<class... Args>
+    __host__ __device__ bool operator()(Args&&... args) const&
+    {
+      return !cu_stl::invoke(function_, cu_stl::forward<Args>(args)...);
+    }
+
+    template<class... Args>
+    __host__ __device__ bool operator()(Args&&... args) &&
+    {
+      return !cu_stl::invoke(cu_stl::move(function_),
+                             cu_stl::forward<Args>(args)...);
+    }
+
+    template<class... Args>
+    __host__ __device__ bool operator()(Args&&... args) const&&
+    {
+      return !cu_stl::invoke(cu_stl::move(function_),
+                             cu_stl::forward<Args>(args)...);
+    }
+
+  private:
+    F function_;
+  };
+
+  template<class F>
+  __host__ __device__ not_fn_wrapper<decay_t<F>> not_fn(F&& function)
+  {
+    return not_fn_wrapper<decay_t<F>>(cu_stl::forward<F>(function));
+  }
+
   // Hashing is device-callable. Integral, enum, and pointer types are handled
   // here; owning string types add their own specializations in their headers.
   template<class T>
