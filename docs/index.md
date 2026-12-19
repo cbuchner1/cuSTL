@@ -16,5 +16,6 @@ design
 associative-containers
 algorithms
 cudamanagedheap-integration
+testing
 api/index
 ```

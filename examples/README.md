@@ -43,6 +43,7 @@ Every source file is under 100 lines.
 | Example | Concepts |
 |---|---|
 | [device/vector.cu](device/vector.cu) | a device-visible `vector` initialized with `iota` on the host and modified by a kernel |
+| [device/vector_pinned_stack.cu](device/vector_pinned_stack.cu) | a `vector` object on the `cu_managed_main` zero-copy pinned stack, modified by a kernel |
 | [device/motif_search.cu](device/motif_search.cu) | a nested `vector<vector<string>>` genome searched on the device for a DNA motif; results returned in a `vector<Hit>` |
 
 ## Device concurrency
@@ -50,6 +51,12 @@ Every source file is under 100 lines.
 | Example | Concepts |
 |---|---|
 | [device/concurrent_push_back.cu](device/concurrent_push_back.cu) | 4×256 CUDA threads call `push_back` concurrently; the host sorts and verifies `0..1023` |
+
+**Zero-copy caveat:** the pinned-stack example places the vector object and its
+lock on the CUDA-mapped host stack. GPU accesses to those fields go over
+PCIe/NVLink and are significantly slower than managed or device-memory access.
+The vector's element storage still lives in managed memory. Do not use the
+pinned stack for large or frequently accessed objects.
 
 The host examples use the host-only algorithms from `<cu_stl/algorithm>`. Device
 algorithms are deferred; the design direction is described in

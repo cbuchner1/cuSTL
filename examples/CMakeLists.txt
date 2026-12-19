@@ -31,5 +31,6 @@ cu_stl_add_example(host custl_bracket_check_example host/bracket_check.cpp)
 cu_stl_add_example(host custl_priority_tasks_example host/priority_tasks.cpp)
 
 cu_stl_add_example(device custl_vector_example device/vector.cu)
+cu_stl_add_example(device custl_vector_pinned_stack_example device/vector_pinned_stack.cu)
 cu_stl_add_example(device custl_motif_search_example device/motif_search.cu)
 cu_stl_add_example(device custl_concurrent_push_back_example device/concurrent_push_back.cu)

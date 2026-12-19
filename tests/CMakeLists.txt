@@ -23,7 +23,9 @@ function(cu_stl_add_test target)
     Threads::Threads)
   cu_stl_configure(${target} ${CU_STL_HEAP_PARAMETERS})
   add_test(NAME ${target} COMMAND ${target})
-  set_tests_properties(${target} PROPERTIES RUN_SERIAL TRUE)
+  set_tests_properties(${target} PROPERTIES
+    RUN_SERIAL TRUE
+    LABELS "unit")
 endfunction()
 
 cu_stl_add_test(test_containers test_containers.cu)
@@ -40,3 +42,48 @@ cu_stl_add_test(test_host_types test_host_types.cpp)
 cu_stl_add_test(test_new_containers test_new_containers.cu)
 cu_stl_add_test(test_device test_device.cu)
 cu_stl_add_test(test_device_link device_link_a.cu device_link_b.cu)
+
+if(CU_STL_BUILD_STRESS_TESTS)
+  cu_stl_add_test(test_concurrency_stress test_concurrency_stress.cu)
+  set_tests_properties(test_concurrency_stress PROPERTIES LABELS "stress")
+endif()
+
+set(CU_STL_TEST_TARGETS
+  test_containers
+  test_support
+  test_ordered_multi
+  test_forward_list
+  test_unordered
+  test_bitset
+  test_string_view
+  test_vector_bool
+  test_algorithm
+  test_concurrency
+  test_host_types
+  test_new_containers
+  test_device
+  test_device_link)
+if(CU_STL_BUILD_STRESS_TESTS)
+  list(APPEND CU_STL_TEST_TARGETS test_concurrency_stress)
+endif()
+
+get_filename_component(_custl_cuda_bin "${CMAKE_CUDA_COMPILER}" DIRECTORY)
+find_program(CU_STL_COMPUTE_SANITIZER
+  NAMES compute-sanitizer
+  HINTS "${_custl_cuda_bin}")
+if(CU_STL_COMPUTE_SANITIZER)
+  set(_custl_sanitizer_commands)
+  foreach(_custl_test IN LISTS CU_STL_TEST_TARGETS)
+    list(APPEND _custl_sanitizer_commands
+      COMMAND "${CU_STL_COMPUTE_SANITIZER}" --tool memcheck
+              --error-exitcode=99 "$<TARGET_FILE:${_custl_test}>"
+              --gtest_color=no)
+  endforeach()
+  add_custom_target(cu_stl_check_sanitizers
+    ${_custl_sanitizer_commands}
+    DEPENDS ${CU_STL_TEST_TARGETS}
+    USES_TERMINAL
+    VERBATIM)
+else()
+  message(STATUS "compute-sanitizer not found; cu_stl_check_sanitizers target is unavailable")
+endif()

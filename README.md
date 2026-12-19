@@ -149,8 +149,14 @@ concurrency suite exercises every owning container and the three adaptors on
 both host and device, including the proxy containers and host/device concurrent
 access to `unordered_map`. The nvcc device suite also passed
 `compute-sanitizer --tool memcheck` with zero errors. The host-fallback test
-path is also covered by Valgrind with no definite leaks. The suite currently
+path is also covered by Valgrind with no definite leaks. The default suite
 contains 72 GoogleTest cases across 14 test binaries.
+
+The opt-in stress and sanitizer tiers are documented in
+[Testing tiers](docs/testing.md). The stress tier adds longer-running
+multi-block, duplicate-key, hash-collision, mixed-operation, and host/device
+ordered-container cases; the sanitizer tier runs the tests under
+`compute-sanitizer`.
 
 Tests use GoogleTest v1.18.0, fetched by URL with a pinned SHA-256. An optional
 performance benchmark uses Google Benchmark v1.10.0, also pinned by SHA-256:
@@ -170,11 +176,14 @@ cmake --build build-bench --target custl_benchmark
 in [`examples/host/`](examples/host) from the device examples in
 [`examples/device/`](examples/device). The host examples are introductory
 sequential-container, associative-container, bit/text, and adaptor exercises.
-The device examples include host-prepared device access, a nested-container
-motif search, and a concurrency example where 1024 threads append to one vector
-and the host sorts and verifies the result. See the
-[examples README](examples/README.md) for the list and run commands. CMake
-provides separate aggregate targets: `cu_stl_examples_host`,
+The device examples include host-prepared device access, a pinned-stack variant
+of the vector example, a nested-container motif search, and a concurrency example
+where 1024 threads append to one vector and the host sorts and verifies the
+result. The pinned-stack variant keeps the vector object on a CUDA-mapped host
+stack; GPU access to that object and its lock is significantly slower than
+managed-memory access. See the [examples README](examples/README.md) for the
+list, caveats, and run commands. CMake provides separate aggregate targets:
+`cu_stl_examples_host`,
 `cu_stl_examples_device`, and `cu_stl_examples`. The host examples use the
 host-only `<cu_stl/algorithm>` subset where useful and otherwise operate
 directly on the containers.
@@ -430,4 +439,5 @@ deploys the `main` branch to GitHub Pages. A scheduled job checks external links
 - [Associative containers and custom keys](docs/associative-containers.md)
 - [Algorithms and device-algorithm future work](docs/algorithms.md)
 - [CUDAManagedHeap integration notes](docs/cudamanagedheap-integration.md)
+- [Testing tiers](docs/testing.md)
 - [CUDAManagedHeap 0.6.3 documentation](https://github.com/cbuchner1/CUDAManagedHeap)

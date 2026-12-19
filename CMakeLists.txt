@@ -88,6 +88,7 @@ include(CTest)
 option(CU_STL_BUILD_TESTS "Build cuSTL tests" ${BUILD_TESTING})
 option(CU_STL_BUILD_EXAMPLES "Build cuSTL examples" ON)
 option(CU_STL_BUILD_BENCHMARKS "Build cuSTL benchmarks" OFF)
+option(CU_STL_BUILD_STRESS_TESTS "Build long-running concurrency stress tests" OFF)
 set(CU_STL_HEAP_PARAMETERS "" CACHE STRING
   "Optional CMake argument list forwarded to cu_stl_configure() for cuSTL's own test, example, and benchmark targets")
 

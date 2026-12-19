@@ -216,6 +216,10 @@ support range `erase` and reverse iteration. The tree operations for these
 queries walk one root-to-leaf path, so they retain the treap's expected
 `O(log n)` cost.
 
+The treap traverses its subtrees recursively. On device code, a large or
+unlucky tree can exceed the default device stack; increase
+`cudaLimitStackSize` for kernels that build large ordered containers.
+
 ### array
 
 Fixed-size inline storage with no allocation. `array<T, N>` derives from
