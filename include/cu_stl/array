@@ -13,6 +13,8 @@
 
 #include <cstddef>
 #include <type_traits>
+#include <tuple>
+#include <utility>
 
 namespace cu_stl
 {
@@ -429,4 +431,100 @@ namespace cu_stl
     mutable detail::system_mutex mutex_;
     alignas(T) unsigned char storage_[N == 0 ? 1 : N * sizeof(T)];
   };
+
+  template<class T, std::size_t N>
+  struct tuple_size<array<T, N>> : std::integral_constant<std::size_t, N>
+  {
+  };
+
+  template<std::size_t I, class T, std::size_t N>
+  struct tuple_element<I, array<T, N>>
+  {
+    static_assert(I < N, "cu_stl::tuple_element array index out of range");
+    using type = T;
+  };
+
+  template<std::size_t I, class T, std::size_t N>
+  __host__ __device__ T& get(array<T, N>& value) noexcept
+  {
+    static_assert(I < N, "cu_stl::get array index out of range");
+    return value[I];
+  }
+
+  template<std::size_t I, class T, std::size_t N>
+  __host__ __device__ const T& get(const array<T, N>& value) noexcept
+  {
+    static_assert(I < N, "cu_stl::get array index out of range");
+    return value[I];
+  }
+
+  template<std::size_t I, class T, std::size_t N>
+  __host__ __device__ T&& get(array<T, N>&& value) noexcept
+  {
+    static_assert(I < N, "cu_stl::get array index out of range");
+    return cu_stl::move(value[I]);
+  }
+
+  template<std::size_t I, class T, std::size_t N>
+  __host__ __device__ const T&& get(const array<T, N>&& value) noexcept
+  {
+    static_assert(I < N, "cu_stl::get array index out of range");
+    return cu_stl::move(value[I]);
+  }
+
+  namespace detail
+  {
+    template<class T, std::size_t N, std::size_t... I>
+    __host__ __device__ array<typename std::remove_cv<T>::type, N>
+    to_array_copy_impl(T (&values)[N], std::index_sequence<I...>)
+    {
+      if constexpr(N == 0)
+        return array<typename std::remove_cv<T>::type, N>();
+      else
+        return array<typename std::remove_cv<T>::type, N>(values[I]...);
+    }
+
+    template<class T, std::size_t N, std::size_t... I>
+    __host__ __device__ array<typename std::remove_cv<T>::type, N>
+    to_array_move_impl(T (&&values)[N], std::index_sequence<I...>)
+    {
+      if constexpr(N == 0)
+        return array<typename std::remove_cv<T>::type, N>();
+      else
+        return array<typename std::remove_cv<T>::type, N>(
+            cu_stl::move(values[I])...);
+    }
+  } // namespace detail
+
+  template<class T, std::size_t N>
+  __host__ __device__ array<typename std::remove_cv<T>::type, N>
+  to_array(T (&values)[N])
+  {
+    return detail::to_array_copy_impl(
+        values, std::make_index_sequence<N>());
+  }
+
+  template<class T, std::size_t N>
+  __host__ __device__ array<typename std::remove_cv<T>::type, N>
+  to_array(T (&&values)[N])
+  {
+    return detail::to_array_move_impl(
+        cu_stl::move(values), std::make_index_sequence<N>());
+  }
 } // namespace cu_stl
+
+namespace std
+{
+  template<class T, std::size_t N>
+  struct tuple_size<cu_stl::array<T, N>>
+      : std::integral_constant<std::size_t, N>
+  {
+  };
+
+  template<std::size_t I, class T, std::size_t N>
+  struct tuple_element<I, cu_stl::array<T, N>>
+  {
+    static_assert(I < N, "std::tuple_element array index out of range");
+    using type = T;
+  };
+} // namespace std

@@ -8,6 +8,7 @@
 #include "detail/errors.hpp"
 #include "detail/synchronization.hpp"
 #include "detail/utility.hpp"
+#include <cu_stl/functional>
 
 #include <cstddef>
 #include <cstdint>
@@ -420,5 +421,21 @@ namespace cu_stl
 
     mutable detail::system_mutex mutex_;
     std::uint64_t words_[words()];
+  };
+
+  template<std::size_t N>
+  struct hash<bitset<N>>
+  {
+    __host__ __device__ std::size_t operator()(
+        const bitset<N>& value) const noexcept
+    {
+      std::uint64_t result = 14695981039346656037ULL;
+      for(std::size_t index = 0; index < value.size(); ++index)
+      {
+        result ^= value[index] ? 1ULL : 0ULL;
+        result *= 1099511628211ULL;
+      }
+      return static_cast<std::size_t>(detail::hash_mix(result));
+    }
   };
 } // namespace cu_stl

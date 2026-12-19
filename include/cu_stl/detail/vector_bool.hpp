@@ -9,6 +9,7 @@
 #include "synchronization.hpp"
 #include "utility.hpp"
 #include <cu_managed/memory>
+#include <cu_stl/functional>
 #include <cu_stl/iterator>
 
 #include <cstddef>
@@ -833,6 +834,22 @@ namespace cu_stl
     storage_type storage_;
     size_type size_ = 0;
     size_type capacity_ = 0;
+  };
+
+  template<>
+  struct hash<vector<bool>>
+  {
+    __host__ __device__ std::size_t operator()(
+        const vector<bool>& value) const noexcept
+    {
+      std::uint64_t result = 14695981039346656037ULL;
+      for(std::size_t index = 0; index < value.size(); ++index)
+      {
+        result ^= value[index] ? 1ULL : 0ULL;
+        result *= 1099511628211ULL;
+      }
+      return static_cast<std::size_t>(detail::hash_mix(result));
+    }
   };
 
   /// \cond

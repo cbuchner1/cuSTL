@@ -204,6 +204,78 @@ TEST(Algorithm, RemovingReplacingAndReversing)
   EXPECT_TRUE(bits[1]);
 }
 
+TEST(Algorithm, NumericExtensions)
+{
+  const int values[] = {1, 2, 3, 4};
+  EXPECT_EQ(cu_stl::inner_product(values, values + 4, values, 0), 30);
+
+  int products[] = {1, 2, 3, 4};
+  EXPECT_EQ(cu_stl::inner_product(
+                values, values + 4, products, 0,
+                [](int total, int value) { return total + value; },
+                [](int lhs, int rhs) { return lhs * rhs; }),
+            30);
+
+  int sums[4] = {};
+  cu_stl::partial_sum(values, values + 4, sums);
+  EXPECT_EQ(sums[0], 1);
+  EXPECT_EQ(sums[1], 3);
+  EXPECT_EQ(sums[2], 6);
+  EXPECT_EQ(sums[3], 10);
+
+  int differences[4] = {};
+  cu_stl::adjacent_difference(values, values + 4, differences);
+  EXPECT_EQ(differences[0], 1);
+  EXPECT_EQ(differences[1], 1);
+  EXPECT_EQ(differences[2], 1);
+  EXPECT_EQ(differences[3], 1);
+
+  int weighted_sums[4] = {};
+  cu_stl::partial_sum(
+      values, values + 4, weighted_sums,
+      [](int total, int value) { return total + value * 2; });
+  EXPECT_EQ(weighted_sums[0], 1);
+  EXPECT_EQ(weighted_sums[1], 5);
+  EXPECT_EQ(weighted_sums[2], 11);
+  EXPECT_EQ(weighted_sums[3], 19);
+
+  int summed_differences[4] = {};
+  cu_stl::adjacent_difference(
+      values, values + 4, summed_differences,
+      [](int current, int previous) { return current + previous; });
+  EXPECT_EQ(summed_differences[0], 1);
+  EXPECT_EQ(summed_differences[1], 3);
+  EXPECT_EQ(summed_differences[2], 5);
+  EXPECT_EQ(summed_differences[3], 7);
+
+  int in_place[4] = {1, 2, 3, 4};
+  cu_stl::partial_sum(in_place, in_place + 4, in_place);
+  EXPECT_EQ(in_place[3], 10);
+  int in_place_differences[4] = {1, 2, 3, 4};
+  cu_stl::adjacent_difference(
+      in_place_differences, in_place_differences + 4,
+      in_place_differences);
+  EXPECT_EQ(in_place_differences[0], 1);
+  EXPECT_EQ(in_place_differences[1], 1);
+  EXPECT_EQ(in_place_differences[2], 1);
+  EXPECT_EQ(in_place_differences[3], 1);
+
+  EXPECT_EQ(cu_stl::gcd(12, 18), 6);
+  EXPECT_EQ(cu_stl::gcd(0, 0), 0);
+  EXPECT_EQ(cu_stl::gcd(-12, 18), 6);
+  EXPECT_EQ(cu_stl::lcm(4, 6), 12);
+  EXPECT_EQ(cu_stl::lcm(0, 6), 0);
+  EXPECT_EQ(cu_stl::lcm(-4, 6), 12);
+
+  EXPECT_EQ(cu_stl::midpoint(2, 3), 2);
+  EXPECT_EQ(cu_stl::midpoint(-2, 3), 0);
+  EXPECT_EQ(cu_stl::midpoint(-3, 2), 0);
+  EXPECT_EQ(cu_stl::midpoint(-2, -3), -2);
+  EXPECT_NEAR(cu_stl::midpoint(1.0, 2.0), 1.5, 1e-12);
+  int array[4] = {0, 0, 0, 0};
+  EXPECT_EQ(cu_stl::midpoint(&array[0], &array[4]), &array[2]);
+}
+
 TEST(Algorithm, ReductionsAndPredicates)
 {
   cu_stl::vector<int> values{1, 2, 3, 4, 5};

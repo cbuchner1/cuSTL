@@ -5,7 +5,12 @@
 - `accumulate(first, last, initial)` folds a range with `+`;
 - `accumulate(first, last, initial, operation)` folds a range with a caller
   supplied binary operation;
-- `iota(first, last, value)` assigns consecutive values to a range.
+- `iota(first, last, value)` assigns consecutive values to a range;
+- `inner_product(first1, last1, first2, initial)` forms an inner product;
+- `partial_sum(first, last, result)` writes partial sums;
+- `adjacent_difference(first, last, result)` writes adjacent differences;
+- `gcd(m, n)` and `lcm(m, n)` operate on integral types;
+- `midpoint(a, b)` returns the midpoint of arithmetic values or pointers.
 
 These functions are intentionally not `__device__` functions. Device numeric
 algorithms are deferred together with the device-algorithm work; see

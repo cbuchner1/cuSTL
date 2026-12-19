@@ -103,6 +103,32 @@ namespace
     CHECK(empty.data() == nullptr);
     CHECK(empty.begin() == empty.end());
     CHECK(empty.rbegin() == empty.rend());
+
+    cu_stl::array<int, 3> tuple_values{1, 2, 3};
+    CHECK(cu_stl::get<0>(tuple_values) == 1);
+    const cu_stl::array<int, 3>& const_tuple_values = tuple_values;
+    CHECK(cu_stl::get<1>(const_tuple_values) == 2);
+    CHECK(cu_stl::get<2>(cu_stl::array<int, 3>{4, 5, 6}) == 6);
+
+    auto& [first, second, third] = tuple_values;
+    CHECK(first == 1);
+    CHECK(second == 2);
+    CHECK(third == 3);
+
+    static_assert(cu_stl::tuple_size<cu_stl::array<int, 3>>::value == 3, "");
+    static_assert(
+        cu_stl::is_same<
+            cu_stl::tuple_element<1, cu_stl::array<int, 3>>::type,
+            int>::value,
+        "");
+
+    int source[] = {8, 9, 10};
+    auto copied_array = cu_stl::to_array(source);
+    CHECK(copied_array[0] == 8);
+    CHECK(copied_array[2] == 10);
+    int moved_source[] = {11, 12, 13};
+    auto moved_array = cu_stl::to_array(std::move(moved_source));
+    CHECK(moved_array[1] == 12);
   }
 
   void test_deque_host()

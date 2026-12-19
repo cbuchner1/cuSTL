@@ -9,6 +9,8 @@
 
 #include "detail/config.hpp"
 
+#include <type_traits>
+
 namespace cu_stl
 {
   /** \defgroup cu_stl_numeric Host-only numeric algorithms
@@ -46,6 +48,172 @@ namespace cu_stl
   {
     for(; first != last; ++first, ++value)
       *first = value;
+  }
+
+  /** \brief Compute the inner product of two ranges. */
+  template<class InputIt1, class InputIt2, class T>
+  __host__ T inner_product(InputIt1 first1, InputIt1 last1,
+                           InputIt2 first2, T initial)
+  {
+    for(; first1 != last1; ++first1, ++first2)
+      initial = initial + (*first1) * (*first2);
+    return initial;
+  }
+
+  /** \brief Compute the inner product with caller-supplied operations. */
+  template<class InputIt1, class InputIt2, class T,
+           class BinaryOperation1, class BinaryOperation2>
+  __host__ T inner_product(InputIt1 first1, InputIt1 last1,
+                           InputIt2 first2, T initial,
+                           BinaryOperation1 operation1,
+                           BinaryOperation2 operation2)
+  {
+    for(; first1 != last1; ++first1, ++first2)
+      initial = operation1(initial, operation2(*first1, *first2));
+    return initial;
+  }
+
+  /** \brief Write the partial sums of a range. */
+  template<class InputIt, class OutputIt>
+  __host__ OutputIt partial_sum(InputIt first, InputIt last, OutputIt result)
+  {
+    if(first == last)
+      return result;
+    auto sum = *first;
+    *result = sum;
+    ++result;
+    for(++first; first != last; ++first)
+    {
+      sum = sum + *first;
+      *result = sum;
+      ++result;
+    }
+    return result;
+  }
+
+  /** \brief Write the partial sums using a caller-supplied operation. */
+  template<class InputIt, class OutputIt, class BinaryOperation>
+  __host__ OutputIt partial_sum(InputIt first, InputIt last, OutputIt result,
+                                BinaryOperation operation)
+  {
+    if(first == last)
+      return result;
+    auto sum = *first;
+    *result = sum;
+    ++result;
+    for(++first; first != last; ++first)
+    {
+      sum = operation(sum, *first);
+      *result = sum;
+      ++result;
+    }
+    return result;
+  }
+
+  /** \brief Write the differences between adjacent elements. */
+  template<class InputIt, class OutputIt>
+  __host__ OutputIt adjacent_difference(InputIt first, InputIt last,
+                                        OutputIt result)
+  {
+    if(first == last)
+      return result;
+    auto previous = *first;
+    *result = previous;
+    ++result;
+    for(++first; first != last; ++first)
+    {
+      const auto current = *first;
+      *result = current - previous;
+      ++result;
+      previous = current;
+    }
+    return result;
+  }
+
+  /** \brief Write adjacent differences using a caller-supplied operation. */
+  template<class InputIt, class OutputIt, class BinaryOperation>
+  __host__ OutputIt adjacent_difference(InputIt first, InputIt last,
+                                        OutputIt result,
+                                        BinaryOperation operation)
+  {
+    if(first == last)
+      return result;
+    auto previous = *first;
+    *result = previous;
+    ++result;
+    for(++first; first != last; ++first)
+    {
+      const auto current = *first;
+      *result = operation(current, previous);
+      ++result;
+      previous = current;
+    }
+    return result;
+  }
+
+  /** \brief Greatest common divisor of two integral values. */
+  template<class M, class N>
+  __host__ constexpr typename std::common_type<M, N>::type gcd(M m, N n)
+  {
+    using result_type = typename std::common_type<M, N>::type;
+    static_assert(std::is_integral<result_type>::value,
+                  "cu_stl::gcd requires integral types");
+    result_type a = static_cast<result_type>(m);
+    result_type b = static_cast<result_type>(n);
+    if(a < 0)
+      a = -a;
+    if(b < 0)
+      b = -b;
+    while(b != 0)
+    {
+      const result_type remainder = a % b;
+      a = b;
+      b = remainder;
+    }
+    return a;
+  }
+
+  /** \brief Least common multiple of two integral values. */
+  template<class M, class N>
+  __host__ constexpr typename std::common_type<M, N>::type lcm(M m, N n)
+  {
+    using result_type = typename std::common_type<M, N>::type;
+    static_assert(std::is_integral<result_type>::value,
+                  "cu_stl::lcm requires integral types");
+    result_type a = static_cast<result_type>(m);
+    result_type b = static_cast<result_type>(n);
+    if(a < 0)
+      a = -a;
+    if(b < 0)
+      b = -b;
+    if(a == 0 || b == 0)
+      return result_type(0);
+    return (a / cu_stl::gcd(a, b)) * b;
+  }
+
+  /** \brief Return the midpoint between two arithmetic values. */
+  template<class T>
+  __host__ constexpr T midpoint(T a, T b) noexcept
+  {
+    static_assert(std::is_arithmetic<T>::value,
+                  "cu_stl::midpoint requires an arithmetic or pointer type");
+    if constexpr(std::is_integral<T>::value)
+    {
+      return a / 2 + b / 2 + (a % 2 + b % 2) / 2;
+    }
+    else
+    {
+      return a + (b - a) / 2;
+    }
+  }
+
+  /** \brief Return the midpoint between two pointers. */
+  template<class T>
+  __host__ constexpr T* midpoint(T* a, T* b) noexcept
+  {
+    static_assert(std::is_object<T>::value,
+                  "cu_stl::midpoint requires an object pointer");
+    return a + (b - a) / 2;
   }
 
   /** @} */

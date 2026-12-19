@@ -57,7 +57,7 @@ Currently provided:
 
 | Header | Type |
 |---|---|
-| `<cu_stl/vector>` | `cu_stl::vector<T>`, `cu_stl::vector<bool>` |
+| `<cu_stl/vector>` | `cu_stl::vector<T>`, `cu_stl::vector<bool>`, `cu_stl::hash<vector<bool>>` |
 | `<cu_stl/list>` | `cu_stl::list<T>` |
 | `<cu_stl/forward_list>` | `cu_stl::forward_list<T>` |
 | `<cu_stl/deque>` | `cu_stl::deque<T>` |
@@ -65,17 +65,17 @@ Currently provided:
 | `<cu_stl/set>` | `cu_stl::set<Key, Compare>`, `cu_stl::multiset<Key, Compare>` |
 | `<cu_stl/unordered_map>` | `cu_stl::unordered_map<Key, T, Hash, KeyEqual>`, `cu_stl::unordered_multimap<Key, T, Hash, KeyEqual>` |
 | `<cu_stl/unordered_set>` | `cu_stl::unordered_set<Key, Hash, KeyEqual>`, `cu_stl::unordered_multiset<Key, Hash, KeyEqual>` |
-| `<cu_stl/array>` | `cu_stl::array<T, N>` |
-| `<cu_stl/bitset>` | `cu_stl::bitset<N>` |
+| `<cu_stl/array>` | `cu_stl::array<T, N>`, `get`, tuple protocol specializations, `to_array` |
+| `<cu_stl/bitset>` | `cu_stl::bitset<N>`, `cu_stl::hash<bitset<N>>` |
 | `<cu_stl/string>` | `cu_stl::basic_string<CharT, Traits>`, `string`, `wstring`, `u16string`, `u32string`, `u8string` |
 | `<cu_stl/string_view>` | `cu_stl::basic_string_view<CharT, Traits>`, `string_view`, `wstring_view`, `u16string_view`, `u32string_view`, `u8string_view` |
 | `<cu_stl/stack>` | `cu_stl::stack<T, Container>` |
 | `<cu_stl/queue>` | `cu_stl::queue<T, Container>`, `cu_stl::priority_queue<T, Container, Compare>` |
 | `<cu_stl/algorithm>` | host-only `sort`, `stable_sort`, `partial_sort`, searching/bounds, copy/transform/fill/generate, remove/replace/reverse, min/max, `for_each`, count, predicates |
-| `<cu_stl/numeric>` | host-only `accumulate`, `iota` |
-| `<cu_stl/iterator>` | iterator tags/traits, `reverse_iterator`, `move_iterator`, `begin`/`end` helpers, `advance`/`distance` |
-| `<cu_stl/functional>` | `less`, `greater`, `equal_to`, `not_equal_to`, `less_equal`, `greater_equal`, `hash` |
-| `<cu_stl/utility>`, `<cu_stl/tuple>` | `pair`, `make_pair`, `tuple`, `move`, `forward`, `swap`, `declval` |
+| `<cu_stl/numeric>` | host-only `accumulate`, `iota`, `inner_product`, `partial_sum`, `adjacent_difference`, `gcd`, `lcm`, `midpoint` |
+| `<cu_stl/iterator>` | iterator tags/traits, `reverse_iterator`, `move_iterator`, range access (`size`, `empty`, `data`), inserters, `advance`/`distance` |
+| `<cu_stl/functional>` | comparison, arithmetic, logical and bitwise functors, `reference_wrapper`, `ref`/`cref`, `hash` |
+| `<cu_stl/utility>`, `<cu_stl/tuple>` | `pair`, `tuple`, `move`/`forward`/`swap`, `exchange`, `as_const`, in-place tags, `apply`, `make_from_tuple`, `tuple_cat` |
 | `<cu_stl/type_traits>`, `<cu_stl/initializer_list>` | standard type-trait aliases and the device-compatible initializer-list alias |
 
 The paired types above are provided by the standard header; for example,
@@ -157,7 +157,7 @@ both host and device, including the proxy containers and host/device concurrent
 access to `unordered_map`. The nvcc device suite also passed
 `compute-sanitizer --tool memcheck` with zero errors. The host-fallback test
 path is also covered by Valgrind with no definite leaks. The default suite
-contains 73 GoogleTest cases across 15 test binaries.
+contains 76 GoogleTest cases across 15 test binaries.
 
 The opt-in stress and sanitizer tiers are documented in
 [Testing tiers](docs/testing.md). The stress tier adds longer-running

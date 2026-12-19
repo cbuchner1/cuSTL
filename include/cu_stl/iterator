@@ -5,6 +5,7 @@
 #pragma once
 
 #include "detail/config.hpp"
+#include <cu_stl/initializer_list>
 #include <cu_stl/type_traits>
 #include <cu_stl/utility>
 
@@ -525,5 +526,236 @@ namespace cu_stl
   {
     cu_stl::advance(iterator, -count);
     return iterator;
+  }
+
+  template<class Container>
+  __host__ __device__ auto size(const Container& container)
+      -> decltype(container.size())
+  {
+    return container.size();
+  }
+
+  template<class T, std::size_t N>
+  __host__ __device__ constexpr std::size_t size(const T (&)[N]) noexcept
+  {
+    return N;
+  }
+
+  template<class Container>
+  __host__ __device__ auto empty(const Container& container)
+      -> decltype(container.empty())
+  {
+    return container.empty();
+  }
+
+  template<class T, std::size_t N>
+  __host__ __device__ constexpr bool empty(const T (&)[N]) noexcept
+  {
+    return N == 0;
+  }
+
+  template<class Container>
+  __host__ __device__ auto data(Container& container)
+      -> decltype(container.data())
+  {
+    return container.data();
+  }
+
+  template<class Container>
+  __host__ __device__ auto data(const Container& container)
+      -> decltype(container.data())
+  {
+    return container.data();
+  }
+
+  template<class T, std::size_t N>
+  __host__ __device__ constexpr T* data(T (&array)[N]) noexcept
+  {
+    return array;
+  }
+
+  template<class T, std::size_t N>
+  __host__ __device__ constexpr const T* data(const T (&array)[N]) noexcept
+  {
+    return array;
+  }
+
+  template<class T>
+  __host__ __device__ const T* data(cu_stl::initializer_list<T> values) noexcept
+  {
+    return values.begin();
+  }
+
+  template<class Container>
+  class back_insert_iterator
+  {
+  public:
+    using container_type = Container;
+    using iterator_category = output_iterator_tag;
+    using value_type = void;
+    using difference_type = void;
+    using pointer = void;
+    using reference = void;
+
+    __host__ __device__ explicit back_insert_iterator(Container& container)
+        : container_(&container)
+    {
+    }
+
+    __host__ __device__ back_insert_iterator& operator=(
+        const typename Container::value_type& value)
+    {
+      container_->push_back(value);
+      return *this;
+    }
+
+    __host__ __device__ back_insert_iterator& operator=(
+        typename Container::value_type&& value)
+    {
+      container_->push_back(cu_stl::move(value));
+      return *this;
+    }
+
+    __host__ __device__ back_insert_iterator& operator*() noexcept
+    {
+      return *this;
+    }
+
+    __host__ __device__ back_insert_iterator& operator++() noexcept
+    {
+      return *this;
+    }
+
+    __host__ __device__ back_insert_iterator operator++(int) noexcept
+    {
+      return *this;
+    }
+
+  private:
+    Container* container_;
+  };
+
+  template<class Container>
+  __host__ __device__ back_insert_iterator<Container> back_inserter(
+      Container& container)
+  {
+    return back_insert_iterator<Container>(container);
+  }
+
+  template<class Container>
+  class front_insert_iterator
+  {
+  public:
+    using container_type = Container;
+    using iterator_category = output_iterator_tag;
+    using value_type = void;
+    using difference_type = void;
+    using pointer = void;
+    using reference = void;
+
+    __host__ __device__ explicit front_insert_iterator(Container& container)
+        : container_(&container)
+    {
+    }
+
+    __host__ __device__ front_insert_iterator& operator=(
+        const typename Container::value_type& value)
+    {
+      container_->push_front(value);
+      return *this;
+    }
+
+    __host__ __device__ front_insert_iterator& operator=(
+        typename Container::value_type&& value)
+    {
+      container_->push_front(cu_stl::move(value));
+      return *this;
+    }
+
+    __host__ __device__ front_insert_iterator& operator*() noexcept
+    {
+      return *this;
+    }
+
+    __host__ __device__ front_insert_iterator& operator++() noexcept
+    {
+      return *this;
+    }
+
+    __host__ __device__ front_insert_iterator operator++(int) noexcept
+    {
+      return *this;
+    }
+
+  private:
+    Container* container_;
+  };
+
+  template<class Container>
+  __host__ __device__ front_insert_iterator<Container> front_inserter(
+      Container& container)
+  {
+    return front_insert_iterator<Container>(container);
+  }
+
+  template<class Container>
+  class insert_iterator
+  {
+  public:
+    using container_type = Container;
+    using iterator_type = typename Container::iterator;
+    using iterator_category = output_iterator_tag;
+    using value_type = void;
+    using difference_type = void;
+    using pointer = void;
+    using reference = void;
+
+    __host__ __device__ insert_iterator(
+        Container& container, iterator_type position)
+        : container_(&container), position_(position)
+    {
+    }
+
+    __host__ __device__ insert_iterator& operator=(
+        const typename Container::value_type& value)
+    {
+      position_ = container_->insert(position_, value);
+      ++position_;
+      return *this;
+    }
+
+    __host__ __device__ insert_iterator& operator=(
+        typename Container::value_type&& value)
+    {
+      position_ = container_->insert(position_, cu_stl::move(value));
+      ++position_;
+      return *this;
+    }
+
+    __host__ __device__ insert_iterator& operator*() noexcept
+    {
+      return *this;
+    }
+
+    __host__ __device__ insert_iterator& operator++() noexcept
+    {
+      return *this;
+    }
+
+    __host__ __device__ insert_iterator operator++(int) noexcept
+    {
+      return *this;
+    }
+
+  private:
+    Container* container_;
+    iterator_type position_;
+  };
+
+  template<class Container>
+  __host__ __device__ insert_iterator<Container> inserter(
+      Container& container, typename Container::iterator position)
+  {
+    return insert_iterator<Container>(container, position);
   }
 } // namespace cu_stl

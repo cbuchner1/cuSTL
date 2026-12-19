@@ -33,6 +33,9 @@ non-standard convenience headers. Numeric operations (`accumulate`, `iota`)
 live in `<cu_stl/numeric>`, not in `<cu_stl/algorithm>`; scalar `min`/`max`
 live in `<cu_stl/algorithm>`, not in `<cu_stl/utility>`.
 
+`array`, `pair`, and `tuple` also provide the `std::tuple_size` and
+`std::tuple_element` specializations needed for standard structured bindings.
+
 ## Verdict on the original plan
 
 **Feasible as implemented**

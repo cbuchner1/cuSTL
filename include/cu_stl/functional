@@ -6,6 +6,7 @@
 
 #include "detail/config.hpp"
 #include <cu_stl/type_traits>
+#include <cu_stl/utility>
 
 #include <cstddef>
 #include <cstdint>
@@ -71,6 +72,183 @@ namespace cu_stl
       return !(lhs < rhs);
     }
   };
+
+  template<class T>
+  struct plus
+  {
+    __host__ __device__ constexpr T operator()(const T& lhs,
+                                                const T& rhs) const
+    {
+      return lhs + rhs;
+    }
+  };
+
+  template<class T>
+  struct minus
+  {
+    __host__ __device__ constexpr T operator()(const T& lhs,
+                                                const T& rhs) const
+    {
+      return lhs - rhs;
+    }
+  };
+
+  template<class T>
+  struct multiplies
+  {
+    __host__ __device__ constexpr T operator()(const T& lhs,
+                                                const T& rhs) const
+    {
+      return lhs * rhs;
+    }
+  };
+
+  template<class T>
+  struct divides
+  {
+    __host__ __device__ constexpr T operator()(const T& lhs,
+                                                const T& rhs) const
+    {
+      return lhs / rhs;
+    }
+  };
+
+  template<class T>
+  struct modulus
+  {
+    __host__ __device__ constexpr T operator()(const T& lhs,
+                                                const T& rhs) const
+    {
+      return lhs % rhs;
+    }
+  };
+
+  template<class T>
+  struct negate
+  {
+    __host__ __device__ constexpr T operator()(const T& value) const
+    {
+      return -value;
+    }
+  };
+
+  template<class T>
+  struct bit_and
+  {
+    __host__ __device__ constexpr T operator()(const T& lhs,
+                                                const T& rhs) const
+    {
+      return lhs & rhs;
+    }
+  };
+
+  template<class T>
+  struct bit_or
+  {
+    __host__ __device__ constexpr T operator()(const T& lhs,
+                                                const T& rhs) const
+    {
+      return lhs | rhs;
+    }
+  };
+
+  template<class T>
+  struct bit_xor
+  {
+    __host__ __device__ constexpr T operator()(const T& lhs,
+                                                const T& rhs) const
+    {
+      return lhs ^ rhs;
+    }
+  };
+
+  template<class T>
+  struct bit_not
+  {
+    __host__ __device__ constexpr T operator()(const T& value) const
+    {
+      return ~value;
+    }
+  };
+
+  template<class T>
+  struct logical_and
+  {
+    __host__ __device__ constexpr bool operator()(const T& lhs,
+                                                   const T& rhs) const
+    {
+      return static_cast<bool>(lhs) && static_cast<bool>(rhs);
+    }
+  };
+
+  template<class T>
+  struct logical_or
+  {
+    __host__ __device__ constexpr bool operator()(const T& lhs,
+                                                   const T& rhs) const
+    {
+      return static_cast<bool>(lhs) || static_cast<bool>(rhs);
+    }
+  };
+
+  template<class T>
+  struct logical_not
+  {
+    __host__ __device__ constexpr bool operator()(const T& value) const
+    {
+      return !static_cast<bool>(value);
+    }
+  };
+
+  template<class T>
+  class reference_wrapper
+  {
+  public:
+    using type = T;
+
+    __host__ __device__ reference_wrapper(T& value) noexcept : pointer_(&value)
+    {
+    }
+
+    reference_wrapper(T&&) = delete;
+
+    __host__ __device__ reference_wrapper(const reference_wrapper&) noexcept =
+        default;
+
+    __host__ __device__ reference_wrapper& operator=(
+        const reference_wrapper&) noexcept = default;
+
+    __host__ __device__ T& get() const noexcept
+    {
+      return *pointer_;
+    }
+
+    __host__ __device__ operator T&() const noexcept
+    {
+      return *pointer_;
+    }
+
+    template<class... Args>
+    __host__ __device__ decltype(auto) operator()(Args&&... args) const
+    {
+      return (*pointer_)(cu_stl::forward<Args>(args)...);
+    }
+
+  private:
+    T* pointer_;
+  };
+
+  template<class T>
+  __host__ __device__ reference_wrapper<T> ref(T& value) noexcept
+  {
+    return reference_wrapper<T>(value);
+  }
+
+  template<class T>
+  __host__ __device__ reference_wrapper<const T> cref(const T& value) noexcept
+  {
+    return reference_wrapper<const T>(value);
+  }
 
   namespace detail
   {
