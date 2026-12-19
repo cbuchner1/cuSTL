@@ -3,6 +3,7 @@
 // Copyright (C) 2026 Christian Buchner
 
 #include <cu_stl/algorithm>
+#include <cu_stl/numeric>
 #include <cu_stl/array>
 #include <cu_stl/vector>
 
@@ -210,6 +211,9 @@ TEST(Algorithm, ReductionsAndPredicates)
   EXPECT_EQ(cu_stl::accumulate(values.begin(), values.end(), 1,
                                [](int lhs, int rhs) { return lhs * rhs; }),
             120);
+
+  EXPECT_EQ(cu_stl::min(3, 7), 3);
+  EXPECT_EQ(cu_stl::max(3, 7), 7);
 
   EXPECT_EQ(*cu_stl::min_element(values.begin(), values.end()), 1);
   EXPECT_EQ(*cu_stl::max_element(values.begin(), values.end()), 5);

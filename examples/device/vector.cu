@@ -8,7 +8,7 @@
 #include <cu_managed/host.hpp>
 #include <cu_managed/object.cuh>
 
-#include <cu_stl/algorithm>
+#include <cu_stl/numeric>
 #include <cu_stl/vector>
 
 #include <cuda_runtime.h>

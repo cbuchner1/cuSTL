@@ -60,6 +60,20 @@ namespace cu_stl
    * @{
    */
 
+  /** \brief Return the smaller of two values. */
+  template<class T>
+  __host__ constexpr const T& min(const T& lhs, const T& rhs)
+  {
+    return rhs < lhs ? rhs : lhs;
+  }
+
+  /** \brief Return the larger of two values. */
+  template<class T>
+  __host__ constexpr const T& max(const T& lhs, const T& rhs)
+  {
+    return lhs < rhs ? rhs : lhs;
+  }
+
   template<class ForwardIt, class T, class Compare>
   __host__ ForwardIt lower_bound(ForwardIt, ForwardIt, const T&, Compare);
 
@@ -165,14 +179,6 @@ namespace cu_stl
     for(Size index = 0; index < count; ++index, ++first)
       *first = generator();
     return first;
-  }
-
-  /** \brief Assign consecutive values to a range. */
-  template<class ForwardIt, class T>
-  __host__ void iota(ForwardIt first, ForwardIt last, T value)
-  {
-    for(; first != last; ++first, ++value)
-      *first = value;
   }
 
   template<class ForwardIt, class T>
@@ -331,23 +337,6 @@ namespace cu_stl
       if(!predicate(*first1, *first2))
         break;
     return cu_stl::pair<InputIt1, InputIt2>(first1, first2);
-  }
-
-  template<class InputIt, class T>
-  __host__ T accumulate(InputIt first, InputIt last, T initial)
-  {
-    for(; first != last; ++first)
-      initial = initial + *first;
-    return initial;
-  }
-
-  template<class InputIt, class T, class BinaryOperation>
-  __host__ T accumulate(InputIt first, InputIt last, T initial,
-                        BinaryOperation operation)
-  {
-    for(; first != last; ++first)
-      initial = operation(initial, *first);
-    return initial;
   }
 
   template<class ForwardIt, class T>

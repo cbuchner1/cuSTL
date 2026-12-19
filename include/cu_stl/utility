@@ -49,18 +49,6 @@ namespace cu_stl
     rhs = cu_stl::move(temporary);
   }
 
-  template<class T>
-  __host__ __device__ constexpr const T& min(const T& lhs, const T& rhs)
-  {
-    return rhs < lhs ? rhs : lhs;
-  }
-
-  template<class T>
-  __host__ __device__ constexpr const T& max(const T& lhs, const T& rhs)
-  {
-    return lhs < rhs ? rhs : lhs;
-  }
-
   template<class T1, class T2>
   struct pair
   {

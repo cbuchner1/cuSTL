@@ -5,6 +5,7 @@
 #pragma once
 
 #include "detail/config.hpp"
+#include "multimap"
 #include "detail/errors.hpp"
 #include "detail/synchronization.hpp"
 #include "detail/treap.hpp"

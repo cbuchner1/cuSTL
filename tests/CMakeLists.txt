@@ -37,6 +37,7 @@ cu_stl_add_test(test_bitset test_bitset.cu)
 cu_stl_add_test(test_string_view test_string_view.cu)
 cu_stl_add_test(test_vector_bool test_vector_bool.cu)
 cu_stl_add_test(test_algorithm test_algorithm.cpp)
+cu_stl_add_test(test_headers test_headers.cpp)
 cu_stl_add_test(test_concurrency test_concurrency.cu)
 cu_stl_add_test(test_host_types test_host_types.cpp)
 cu_stl_add_test(test_new_containers test_new_containers.cu)
@@ -58,6 +59,7 @@ set(CU_STL_TEST_TARGETS
   test_string_view
   test_vector_bool
   test_algorithm
+  test_headers
   test_concurrency
   test_host_types
   test_new_containers

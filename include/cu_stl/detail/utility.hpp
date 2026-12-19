@@ -15,8 +15,6 @@ namespace cu_stl
   namespace detail
   {
     using cu_stl::forward;
-    using cu_stl::max;
-    using cu_stl::min;
     using cu_stl::move;
     using cu_stl::swap;
   } // namespace detail

@@ -5,6 +5,7 @@
 #pragma once
 
 #include "detail/errors.hpp"
+#include "unordered_multimap"
 #include "detail/unordered_table.hpp"
 #include "functional"
 #include "initializer_list"

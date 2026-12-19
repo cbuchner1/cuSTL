@@ -16,8 +16,8 @@ coverage, concurrency behavior, and packaging are subject to change, including
 incompatible changes. It is not production-ready; use it for evaluation,
 experiments, and prototypes rather than as a stable dependency.
 
-The current version is 0.1.0. The host-only algorithm subset is available, while
-device algorithms remain deferred to a later milestone.
+The current version is 0.1.0. The host-only algorithm and numeric subsets are
+available, while device algorithms remain deferred to a later milestone.
 
 ## About
 
@@ -61,22 +61,29 @@ Currently provided:
 | `<cu_stl/list>` | `cu_stl::list<T>` |
 | `<cu_stl/forward_list>` | `cu_stl::forward_list<T>` |
 | `<cu_stl/deque>` | `cu_stl::deque<T>` |
-| `<cu_stl/map>` / `<cu_stl/multimap>` | `cu_stl::map<Key, T, Compare>`, `cu_stl::multimap<Key, T, Compare>` |
-| `<cu_stl/set>` / `<cu_stl/multiset>` | `cu_stl::set<Key, Compare>`, `cu_stl::multiset<Key, Compare>` |
-| `<cu_stl/unordered_map>` / `<cu_stl/unordered_multimap>` | `cu_stl::unordered_map<Key, T, Hash, KeyEqual>`, multi variant |
-| `<cu_stl/unordered_set>` / `<cu_stl/unordered_multiset>` | `cu_stl::unordered_set<Key, Hash, KeyEqual>`, multi variant |
+| `<cu_stl/map>` | `cu_stl::map<Key, T, Compare>`, `cu_stl::multimap<Key, T, Compare>` |
+| `<cu_stl/set>` | `cu_stl::set<Key, Compare>`, `cu_stl::multiset<Key, Compare>` |
+| `<cu_stl/unordered_map>` | `cu_stl::unordered_map<Key, T, Hash, KeyEqual>`, `cu_stl::unordered_multimap<Key, T, Hash, KeyEqual>` |
+| `<cu_stl/unordered_set>` | `cu_stl::unordered_set<Key, Hash, KeyEqual>`, `cu_stl::unordered_multiset<Key, Hash, KeyEqual>` |
 | `<cu_stl/array>` | `cu_stl::array<T, N>` |
 | `<cu_stl/bitset>` | `cu_stl::bitset<N>` |
 | `<cu_stl/string>` | `cu_stl::basic_string<CharT, Traits>`, `string`, `wstring`, `u16string`, `u32string`, `u8string` |
 | `<cu_stl/string_view>` | `cu_stl::basic_string_view<CharT, Traits>`, `string_view`, `wstring_view`, `u16string_view`, `u32string_view`, `u8string_view` |
 | `<cu_stl/stack>` | `cu_stl::stack<T, Container>` |
-| `<cu_stl/queue>` | `cu_stl::queue<T, Container>` |
-| `<cu_stl/priority_queue>` | `cu_stl::priority_queue<T, Container, Compare>` |
-| `<cu_stl/algorithm>` | host-only `sort`, `stable_sort`, `partial_sort`, searching/bounds, copy/transform/fill/generate/iota, remove/replace/reverse, accumulate, min/max, `for_each`, count, predicates |
+| `<cu_stl/queue>` | `cu_stl::queue<T, Container>`, `cu_stl::priority_queue<T, Container, Compare>` |
+| `<cu_stl/algorithm>` | host-only `sort`, `stable_sort`, `partial_sort`, searching/bounds, copy/transform/fill/generate, remove/replace/reverse, min/max, `for_each`, count, predicates |
+| `<cu_stl/numeric>` | host-only `accumulate`, `iota` |
 | `<cu_stl/iterator>` | iterator tags/traits, `reverse_iterator`, `move_iterator`, `begin`/`end` helpers, `advance`/`distance` |
 | `<cu_stl/functional>` | `less`, `greater`, `equal_to`, `not_equal_to`, `less_equal`, `greater_equal`, `hash` |
 | `<cu_stl/utility>`, `<cu_stl/tuple>` | `pair`, `make_pair`, `tuple`, `move`, `forward`, `swap`, `declval` |
 | `<cu_stl/type_traits>`, `<cu_stl/initializer_list>` | standard type-trait aliases and the device-compatible initializer-list alias |
+
+The paired types above are provided by the standard header; for example,
+`<cu_stl/map>` provides both `map` and `multimap`, and `<cu_stl/queue>` provides
+both `queue` and `priority_queue`. The spellings `<cu_stl/multimap>`,
+`<cu_stl/multiset>`, `<cu_stl/unordered_multimap>`,
+`<cu_stl/unordered_multiset>`, and `<cu_stl/priority_queue>` remain available
+as non-standard convenience headers.
 
 Container operations are available in host and device code. Host and device
 operations are serialized with a system-scope lock by default, so the containers
@@ -150,7 +157,7 @@ both host and device, including the proxy containers and host/device concurrent
 access to `unordered_map`. The nvcc device suite also passed
 `compute-sanitizer --tool memcheck` with zero errors. The host-fallback test
 path is also covered by Valgrind with no definite leaks. The default suite
-contains 72 GoogleTest cases across 14 test binaries.
+contains 73 GoogleTest cases across 15 test binaries.
 
 The opt-in stress and sanitizer tiers are documented in
 [Testing tiers](docs/testing.md). The stress tier adds longer-running
@@ -283,7 +290,7 @@ uses the managed heap when one is active.
 #include <cu_managed/host.hpp>
 #include <cu_managed/object.cuh>
 
-#include <cu_stl/algorithm>
+#include <cu_stl/numeric>
 #include <cu_stl/vector>
 
 #include <cuda_runtime.h>
@@ -391,8 +398,8 @@ may use `get()` but does not own it.
 
 ## Future targets
 
-The host-only algorithm subset is implemented. Device algorithms are explicitly
-deferred until the execution-scope model is defined; see the
+The host-only algorithm and numeric subsets are implemented. Device algorithms
+are explicitly deferred until the execution-scope model is defined; see the
 [algorithm notes](docs/algorithms.md#future-work). Further possible targets
 include range constructors, node handles, hint-based insertion, local bucket
 iteration for unordered containers, and additional string/string-view search
@@ -438,6 +445,7 @@ deploys the `main` branch to GitHub Pages. A scheduled job checks external links
 - [Design notes and concurrency contract](docs/design.md)
 - [Associative containers and custom keys](docs/associative-containers.md)
 - [Algorithms and device-algorithm future work](docs/algorithms.md)
+- [Numeric algorithms](docs/numeric.md)
 - [CUDAManagedHeap integration notes](docs/cudamanagedheap-integration.md)
 - [Testing tiers](docs/testing.md)
 - [CUDAManagedHeap 0.6.3 documentation](https://github.com/cbuchner1/CUDAManagedHeap)

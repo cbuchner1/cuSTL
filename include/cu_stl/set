@@ -5,6 +5,7 @@
 #pragma once
 
 #include "detail/config.hpp"
+#include "multiset"
 #include "detail/synchronization.hpp"
 #include "detail/treap.hpp"
 #include "detail/utility.hpp"

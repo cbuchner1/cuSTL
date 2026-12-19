@@ -5,6 +5,7 @@
 #pragma once
 
 #include "detail/config.hpp"
+#include "priority_queue"
 #include "detail/utility.hpp"
 #include "deque"
 

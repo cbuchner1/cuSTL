@@ -5,6 +5,7 @@
 #pragma once
 
 #include "detail/unordered_table.hpp"
+#include "unordered_multiset"
 #include "functional"
 #include "initializer_list"
 

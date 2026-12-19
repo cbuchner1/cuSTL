@@ -7,6 +7,7 @@
 #include "example_heap.hpp"
 
 #include <cu_stl/algorithm>
+#include <cu_stl/numeric>
 #include <cu_stl/vector>
 
 #include <cstdio>

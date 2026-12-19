@@ -14,12 +14,15 @@ The current release includes:
 - searching and bounds: `find`, `find_if`, `find_if_not`, `binary_search`,
   `lower_bound`, `upper_bound`, `equal_range`;
 - copying, transforming and filling: `copy`, `copy_n`, `copy_if`, `transform`,
-  `fill`, `fill_n`, `generate`, `generate_n`, `iota`;
+  `fill`, `fill_n`, `generate`, `generate_n`;
 - mutating sequence operations: `remove`, `remove_if`, `replace`, `replace_if`,
   `reverse`;
-- reduction and element queries: `accumulate`, `min_element`, `max_element`,
+- reduction and element queries: `min`, `max`, `min_element`, `max_element`,
   `minmax_element`, `for_each`, `count`, `count_if`;
 - predicates and comparison: `all_of`, `any_of`, `none_of`, `equal`, `mismatch`.
+
+`accumulate` and `iota` are provided by the separate `<cu_stl/numeric>` header;
+see [Numeric algorithms](numeric.md).
 
 The overloads with a comparator, predicate or binary operation accept the
 corresponding caller-supplied function object. `vector<bool>` proxy iterators

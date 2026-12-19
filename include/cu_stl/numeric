@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+// Host-only numeric algorithm subset. Device numeric algorithms are deferred
+// with the rest of the device-algorithm work; see docs/numeric.md.
+
+#include "detail/config.hpp"
+
+namespace cu_stl
+{
+  /** \defgroup cu_stl_numeric Host-only numeric algorithms
+   * \brief Host-only numeric algorithm subset.
+   *
+   * These functions operate on iterators and do not acquire container locks.
+   * Device numeric algorithms are deferred until the execution-scope model is
+   * defined; see docs/numeric.md.
+   *
+   * @{
+   */
+
+  /** \brief Sum a range into an initial value. */
+  template<class InputIt, class T>
+  __host__ T accumulate(InputIt first, InputIt last, T initial)
+  {
+    for(; first != last; ++first)
+      initial = initial + *first;
+    return initial;
+  }
+
+  /** \brief Fold a range into an initial value with a binary operation. */
+  template<class InputIt, class T, class BinaryOperation>
+  __host__ T accumulate(InputIt first, InputIt last, T initial,
+                        BinaryOperation operation)
+  {
+    for(; first != last; ++first)
+      initial = operation(initial, *first);
+    return initial;
+  }
+
+  /** \brief Assign consecutive values to a range. */
+  template<class ForwardIt, class T>
+  __host__ void iota(ForwardIt first, ForwardIt last, T value)
+  {
+    for(; first != last; ++first, ++value)
+      *first = value;
+  }
+
+  /** @} */
+} // namespace cu_stl

@@ -6,7 +6,8 @@ cuSTL is an STL-shaped library for objects that live in CUDAManagedHeap's
 managed heap. It implements `vector`, `vector<bool>`, `list`, `forward_list`,
 `deque`, `map`, `multimap`, `set`, `multiset`, the four `unordered` containers,
 `array`, `bitset`, `basic_string`/`string`, `string_view`, the adaptors
-`stack`, `queue`, and `priority_queue`, and a host-only algorithm subset, with
+`stack`, `queue`, and `priority_queue`, and host-only algorithm and numeric
+subsets, with
 a C++20 baseline and CUDA 12.9. It builds with either nvcc or Clang as the CUDA
 compiler. Owning containers and their nodes derive from
 `cu_managed::Object`; `string_view` is a non-owning view. There are no standard
@@ -15,6 +16,22 @@ requested for this project.
 
 The headers deliberately use the STL spelling (`<cu_stl/vector>`, and so on) and
 the public namespace is `cu_stl`.
+
+### Header structure
+
+The multi-component standard headers follow the C++ layout:
+
+- `<cu_stl/map>` provides `map` and `multimap`;
+- `<cu_stl/set>` provides `set` and `multiset`;
+- `<cu_stl/unordered_map>` provides `unordered_map` and `unordered_multimap`;
+- `<cu_stl/unordered_set>` provides `unordered_set` and `unordered_multiset`;
+- `<cu_stl/queue>` provides `queue` and `priority_queue`.
+
+`<cu_stl/multimap>`, `<cu_stl/multiset>`, `<cu_stl/unordered_multimap>`,
+`<cu_stl/unordered_multiset>`, and `<cu_stl/priority_queue>` also exist as
+non-standard convenience headers. Numeric operations (`accumulate`, `iota`)
+live in `<cu_stl/numeric>`, not in `<cu_stl/algorithm>`; scalar `min`/`max`
+live in `<cu_stl/algorithm>`, not in `<cu_stl/utility>`.
 
 ## Verdict on the original plan
 
@@ -274,14 +291,15 @@ perform multi-step sift operations and therefore hold an adaptor-level lock in
 addition to the container lock. The container parameter is not restricted to a
 specific type; it must provide the operations required by the adaptor.
 
-### Algorithms (host-only)
+### Algorithms and numeric operations (host-only)
 
 `<cu_stl/algorithm>` provides the host-only algorithm subset described in
 [Algorithms](algorithms.md): sorting, searching/bounds, copying/transforming,
-filling, removing/replacing/reversing, accumulation, min/max, `for_each`,
-counting, and predicate/comparison helpers. The algorithms take no execution
-policy today and are not `__device__` functions. A host algorithm does not
-acquire a container lock; it operates on the iterators it is given.
+filling, removing/replacing/reversing, min/max, `for_each`, counting, and
+predicate/comparison helpers. `<cu_stl/numeric>` provides `accumulate` and
+`iota`, as described in [Numeric algorithms](numeric.md). The algorithms take
+no execution policy today and are not `__device__` functions. A host algorithm
+does not acquire a container lock; it operates on the iterators it is given.
 
 Device algorithms are deferred. The intended future API is a policy-first
 overload with a runtime cooperative-group handle, not a required template
@@ -390,7 +408,7 @@ than recoverable. Host methods that validate indices/iterators throw
 
 ## Future targets
 
-The requested extension set and the host-only algorithm subset are implemented.
+The requested extension set and the host-only algorithm and numeric subsets are implemented.
 Device algorithms are deferred until the execution-scope model is defined; see
 the [algorithm notes](algorithms.md#future-work). Further possible targets
 include range constructors, node handles, hint-based insertion, local bucket
@@ -411,8 +429,12 @@ comparators, and non-trivial lifetime tracking. Additional suites cover support
 headers (`pair`, tuple, iterator traits, hashing), `multimap`/`multiset`,
 `forward_list`, the unordered containers, `bitset`, `string_view`, and
 `vector<bool>`, including host-device coverage. A host-only algorithm suite
-covers the sorting, searching, mutating, reduction, and predicate entry points. A device-link test across two
-CUDA translation units verifies that the final executable is device-linked.
+covers the sorting, searching, mutating, and predicate entry points; a numeric
+suite covers `accumulate` and `iota` from `<cu_stl/numeric>`. A header-structure
+suite includes only standard-compatible headers and verifies that paired
+container declarations are exposed by the right headers. A device-link test
+across two CUDA translation units verifies that the final executable is
+device-linked.
 
 Device coverage is compiled by both supported toolchains:
 

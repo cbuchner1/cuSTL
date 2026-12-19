@@ -58,7 +58,8 @@ PCIe/NVLink and are significantly slower than managed or device-memory access.
 The vector's element storage still lives in managed memory. Do not use the
 pinned stack for large or frequently accessed objects.
 
-The host examples use the host-only algorithms from `<cu_stl/algorithm>`. Device
+The host examples use the host-only algorithm and numeric facilities from
+`<cu_stl/algorithm>` and `<cu_stl/numeric>`. Device
 algorithms are deferred; the design direction is described in
 [the algorithm notes](../docs/algorithms.md#future-work). Matching device
 versions of the host examples are a later milestone.
