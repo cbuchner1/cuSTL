@@ -34,6 +34,19 @@
         "CU_STL_BUILD_EXAMPLES": "ON"
       }
     }
+    {
+      "name": "host",
+      "displayName": "Host-only C++ build (no CUDA)",
+      "description": "Uses the cu_managed_host package and builds the host-only test subset. It requires no CUDA Toolkit.",
+      "binaryDir": "${sourceDir}/build/host",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CU_STL_HOST_ONLY": "ON",
+        "CU_STL_BUILD_TESTS": "ON",
+        "CU_STL_BUILD_EXAMPLES": "OFF",
+        "CU_STL_BUILD_BENCHMARKS": "OFF"
+      }
+    }
   ],
   "buildPresets": [
     {
@@ -44,6 +57,11 @@
     {
       "name": "clang",
       "configurePreset": "clang",
+      "jobs": 2
+    },
+    {
+      "name": "host",
+      "configurePreset": "host",
       "jobs": 2
     }
   ],
@@ -61,6 +79,16 @@
     {
       "name": "clang",
       "configurePreset": "clang",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 1
+      }
+    },
+    {
+      "name": "host",
+      "configurePreset": "host",
       "output": {
         "outputOnFailure": true
       },

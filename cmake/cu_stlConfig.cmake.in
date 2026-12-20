@@ -5,8 +5,12 @@
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
-find_dependency(CUDAToolkit)
-find_dependency(cu_managed 0.6.4 EXACT CONFIG)
+if(@CU_STL_HOST_ONLY@)
+  find_dependency(cu_managed_host 0.6.6 EXACT CONFIG)
+else()
+  find_dependency(CUDAToolkit)
+  find_dependency(cu_managed 0.6.6 EXACT CONFIG)
+endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/cu_stlTargets.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/cu_stlHelpers.cmake")

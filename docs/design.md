@@ -113,7 +113,7 @@ its own lock because its push/pop operations perform several element accesses
 as one logical operation. `string_view` is non-owning and does not lock.
 
 The mutex word lives in the container's managed allocation. It is
-`cu_managed::system_mutex` from CUDAManagedHeap 0.6.4. That mutex is implemented
+`cu_managed::system_mutex` from CUDAManagedHeap 0.6.6. That mutex is implemented
 through the public `system_atomic_ref<unsigned int, true>` facade, which uses
 `std::atomic_ref` on the host and `cuda::atomic_ref` with system scope on the
 device. Host contenders call `std::this_thread::yield()`; device contenders use
@@ -388,7 +388,7 @@ decrement. See the concurrency contract above.
   initialized before any container storage, node, or raw buffer is constructed.
   Host-only use may instead run without an active heap through the explicit
   host fallback described below; that mode is not device-capable.
-- cuSTL uses CUDAManagedHeap 0.6.4's lifetime helpers (`construct_at`, `destroy_at`,
+- cuSTL uses CUDAManagedHeap 0.6.6's lifetime helpers (`construct_at`, `destroy_at`,
   `destroy_range`, `relocate_construct`) and RAII storage
   (`managed_raw_array<T, allocation_fallback::host_malloc>`, which delegates to
   the new `managed_raw_allocation`) directly from `<cu_managed/memory>`. The

@@ -168,7 +168,7 @@ standard iterator adaptors are used directly where they are device-usable; see
 
 - CMake 3.20 or newer
 - C++20 host and device code (CUDA 12.9 is the tested CUDA release)
-- CUDAManagedHeap 0.6.4 installed as the CMake package `cu_managed`
+- CUDAManagedHeap 0.6.6 installed as the CMake package `cu_managed`
 - CUDA compute capability 7.0 or newer (CUDAManagedHeap requires system-scope
   atomics)
 - CUDAManagedHeap's normal toolchain requirements, including relocatable device
@@ -176,7 +176,7 @@ standard iterator adaptors are used directly where they are device-usable; see
 
 ## Building
 
-Install CUDAManagedHeap 0.6.4 first. From its checkout:
+Install CUDAManagedHeap 0.6.6 first. From its checkout:
 
 ```sh
 cmake -S . -B build \
@@ -215,6 +215,19 @@ the host container logic on CUDAManagedHeap's explicit host fallback. The device
 tests skip cleanly when no GPU is present. The allocation split between
 contiguous buffers and `Object` nodes is documented in
 [Host fallback](docs/design.md#host-fallback).
+
+For a CPU-only build without CUDA, use the host-only package and preset:
+
+```sh
+cmake --preset host
+cmake --build --preset host
+ctest --preset host --output-on-failure
+```
+
+`CU_STL_HOST_ONLY=ON` avoids the CUDA language and CUDAToolkit lookup and links
+`cu_managed_host::host_only`. The host-only test subset covers the host
+algorithm, header-structure, and host container-type tests; device tests are
+not built in that mode.
 
 The full suite has been run on an nVidia TITAN V (compute capability 7.0) with
 CUDA 12.9 using both presets: all host and device tests passed, including the
@@ -539,4 +552,4 @@ enabled. A scheduled job checks external links.
 - [Standard library interoperability](docs/standard-library-interop.md)
 - [CUDAManagedHeap integration notes](docs/cudamanagedheap-integration.md)
 - [Testing tiers](docs/testing.md)
-- [CUDAManagedHeap 0.6.4 documentation](https://github.com/cbuchner1/CUDAManagedHeap)
+- [CUDAManagedHeap 0.6.6 documentation](https://github.com/cbuchner1/CUDAManagedHeap)

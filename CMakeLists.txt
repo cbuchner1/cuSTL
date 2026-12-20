@@ -4,29 +4,40 @@
 
 cmake_minimum_required(VERSION 3.20)
 
-project(cuSTL VERSION 0.4.0 LANGUAGES CXX CUDA)
+option(CU_STL_HOST_ONLY "Build cuSTL for host-only use without CUDA" OFF)
+
+if(CU_STL_HOST_ONLY)
+  project(cuSTL VERSION 0.4.0 LANGUAGES CXX)
+else()
+  project(cuSTL VERSION 0.4.0 LANGUAGES CXX CUDA)
+endif()
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
-if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-  set(CMAKE_CUDA_ARCHITECTURES 70 CACHE STRING "CUDA architectures for cuSTL")
+if(NOT CU_STL_HOST_ONLY)
+  if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+    set(CMAKE_CUDA_ARCHITECTURES 70 CACHE STRING "CUDA architectures for cuSTL")
+  endif()
+  find_package(CUDAToolkit REQUIRED)
 endif()
 
-find_package(CUDAToolkit REQUIRED)
-
-# CUDAManagedHeap installs its package under the name cu_managed. The package
-# version is 0.6.4; cuSTL intentionally requires that exact release because the
-# managed object and system-atomic behavior is part of its correctness model.
-find_package(cu_managed 0.6.4 EXACT CONFIG QUIET)
-if(NOT cu_managed_FOUND)
-  message(FATAL_ERROR
-    "CUDAManagedHeap 0.6.4 (CMake package 'cu_managed') was not found.\n"
-    "Build and install CUDAManagedHeap 0.6.4, then configure cuSTL with "
-    "CMAKE_PREFIX_PATH pointing at that install prefix, for example:\n"
-    "  cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/cu_managed/install\n"
-    "If CUDAManagedHeap is a source checkout, its install target places the "
-    "package in its CMAKE_INSTALL_PREFIX.")
+# CUDAManagedHeap installs its packages under the names cu_managed (CUDA) and
+# cu_managed_host (CPU-only). The exact release is part of the correctness/ABI
+# contract because the managed object and synchronization behavior is shared.
+if(CU_STL_HOST_ONLY)
+  find_package(cu_managed_host 0.6.6 EXACT CONFIG REQUIRED)
+else()
+  find_package(cu_managed 0.6.6 EXACT CONFIG QUIET)
+  if(NOT cu_managed_FOUND)
+    message(FATAL_ERROR
+      "CUDAManagedHeap 0.6.6 (CMake package 'cu_managed') was not found.\n"
+      "Build and install CUDAManagedHeap 0.6.6, then configure cuSTL with "
+      "CMAKE_PREFIX_PATH pointing at that install prefix, for example:\n"
+      "  cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/cu_managed/install\n"
+      "If CUDAManagedHeap is a source checkout, its install target places the "
+      "package in its CMAKE_INSTALL_PREFIX.")
+  endif()
 endif()
 
 add_library(cu_stl INTERFACE)
@@ -36,16 +47,21 @@ target_include_directories(cu_stl INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
-target_compile_features(cu_stl INTERFACE
-  cxx_std_20
-  cuda_std_20)
+target_compile_features(cu_stl INTERFACE cxx_std_20)
+if(NOT CU_STL_HOST_ONLY)
+  target_compile_features(cu_stl INTERFACE cuda_std_20)
+endif()
 
 # Public headers include <cu_managed/sync.cuh> (and transitively
 # <cu_managed/atomic.cuh>) for the host/device system-scope lock, and
 # <cu_managed/...> for allocation and object lifetime.
-target_link_libraries(cu_stl INTERFACE
-  cu_managed::allocator
-  CUDA::cudart)
+if(CU_STL_HOST_ONLY)
+  target_link_libraries(cu_stl INTERFACE cu_managed_host::host_only)
+else()
+  target_link_libraries(cu_stl INTERFACE
+    cu_managed::allocator
+    CUDA::cudart)
+endif()
 
 configure_file(
   ${CMAKE_CURRENT_SOURCE_DIR}/cmake/cu_stlHelpers.cmake
@@ -96,10 +112,12 @@ if(CU_STL_BUILD_TESTS AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   add_subdirectory(tests)
 endif()
 
-if(CU_STL_BUILD_EXAMPLES AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+if(NOT CU_STL_HOST_ONLY AND CU_STL_BUILD_EXAMPLES
+   AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   add_subdirectory(examples)
 endif()
 
-if(CU_STL_BUILD_BENCHMARKS AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+if(NOT CU_STL_HOST_ONLY AND CU_STL_BUILD_BENCHMARKS
+   AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   add_subdirectory(benchmarks)
 endif()

@@ -1,6 +1,6 @@
 # CUDAManagedHeap integration
 
-cuSTL requires CUDAManagedHeap 0.6.4 exactly as the CMake package `cu_managed`.
+cuSTL requires CUDAManagedHeap 0.6.6 exactly as the CMake package `cu_managed`.
 That version provides the helper implementations cuSTL previously carried
 locally:
 
@@ -17,7 +17,7 @@ locally:
 
 ## System-scope atomics
 
-CUDAManagedHeap 0.6.4's public system-scope atomic facade has two modes:
+CUDAManagedHeap 0.6.6's public system-scope atomic facade has two modes:
 
 - `system_atomic_ref<T>` (`Local = true`, the default) uses
   `std::atomic_ref` on the host and `cuda::atomic_ref<T, thread_scope_system>`
@@ -26,7 +26,7 @@ CUDAManagedHeap 0.6.4's public system-scope atomic facade has two modes:
   unsigned allocator metadata. It is intentionally narrow.
 
 cuSTL does not currently use `system_atomic_ref` directly. Its only atomic
-consumer is `cu_managed::system_mutex`, which CUDAManagedHeap 0.6.4 implements
+consumer is `cu_managed::system_mutex`, which CUDAManagedHeap 0.6.6 implements
 through `system_atomic_ref<unsigned int, true>`; that is the correct layer for
 cuSTL's container lock. The `std::atomic<bool>` used by one host test to
 coordinate host threads intentionally remains a host-only test primitive.
@@ -64,6 +64,12 @@ remains a separate future idea.
 CUDAManagedHeap continues to supply the `Object` allocation path, host API, RDC
 helpers, and heap lifetime rules used by cuSTL. The one-global-heap and
 single-device constraints still apply.
+
+For a CPU-only build, set `CU_STL_HOST_ONLY=ON`. cuSTL then links
+`cu_managed_host::host_only` from the same CUDAManagedHeap release and builds
+the host test subset with `CU_STL_HOST_ONLY` in effect; no CUDA Toolkit or
+managed heap is required. The host fallback still needs the normal lifetime
+rules for `Object` nodes and arrays.
 
 
 ## Heap configuration
