@@ -12,3 +12,11 @@ examples, and the deliberate scope limits.
 :members:
 :undoc-members:
 ```
+
+```{doxygenclass} cu_stl::variant
+:members:
+:undoc-members:
+```
+
+```{doxygenstruct} cu_stl::monostate
+```

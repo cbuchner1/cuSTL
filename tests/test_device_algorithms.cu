@@ -88,6 +88,14 @@ namespace
     }
   };
 
+  struct is_one
+  {
+    __device__ bool operator()(int value) const
+    {
+      return value == 1;
+    }
+  };
+
   struct is_positive
   {
     __device__ bool operator()(int value) const
@@ -421,6 +429,42 @@ namespace
         policy, input, input + count, output + 4 * count, 10);
     cu_stl::exclusive_scan(
         policy, input, input + count, output + 5 * count, 10, multiply_op{});
+  }
+
+  template<class Policy>
+  __device__ void write_transform_numeric_results(const Policy& policy,
+                                                  int* input, int count,
+                                                  int* output)
+  {
+    output[0] = cu_stl::transform_reduce(
+        policy, input, input + count, 10, add{}, times_two{});
+    output[1] = cu_stl::transform_reduce(
+        policy, input, input + count, input, 0, add{}, multiply_op{});
+    output[2] = cu_stl::transform_reduce(
+        policy, input, input + count, input, 0);
+    cu_stl::transform_inclusive_scan(
+        policy, input, input + count, output + 3, add{}, times_two{});
+    cu_stl::transform_inclusive_scan(
+        policy, input, input + count, output + 3 + count, add{}, times_two{},
+        10);
+    cu_stl::transform_exclusive_scan(
+        policy, input, input + count, output + 3 + 2 * count, 10, add{},
+        times_two{});
+  }
+
+  __global__ void transform_numeric_single_thread_kernel(
+      int* input, int* output, int count)
+  {
+    cu_stl::execution::device_single_thread policy{};
+    write_transform_numeric_results(policy, input, count, output);
+  }
+
+  __global__ void transform_numeric_block_kernel(int* input, int* output,
+                                                 int count)
+  {
+    auto block = cg::this_thread_block();
+    auto policy = cu_stl::execution::device(block);
+    write_transform_numeric_results(policy, input, count, output);
   }
 
   __global__ void scan_single_thread_kernel(int* input, int* output,
@@ -1243,7 +1287,14 @@ namespace
     int nth_values[5] = {5, 1, 4, 2, 3};
     cu_stl::nth_element(policy, nth_values, nth_values + 2, nth_values + 5);
     results[29] = nth_values[2];
-    results[30] = cu_stl::is_sorted(policy, nth_values, nth_values + 5) ? 1 : 0;
+    bool nth_partitioned = true;
+    for(int index = 0; index < 2; ++index)
+      if(nth_values[2] < nth_values[index])
+        nth_partitioned = false;
+    for(int index = 3; index < 5; ++index)
+      if(nth_values[index] < nth_values[2])
+        nth_partitioned = false;
+    results[30] = nth_partitioned ? 1 : 0;
   }
 
   __global__ void serial_merge_set_permutation_kernel(int* results)
@@ -1342,6 +1393,198 @@ namespace
     results[40] = shuffled[2];
     results[41] = shuffled[3];
     results[42] = shuffled[4];
+  }
+
+  __global__ void group_classic_algorithms_kernel(
+      int* partitioned, int* not_partitioned, int* swap_a, int* swap_b,
+      int* replace_source, int* replace_output, int* replace_if_output,
+      int* reverse_output, int* results)
+  {
+    auto block = cg::this_thread_block();
+    auto policy = cu_stl::execution::device(block);
+
+    const bool partitioned_result =
+        cu_stl::is_partitioned(policy, partitioned, partitioned + 6, is_even{});
+    const bool not_partitioned_result = cu_stl::is_partitioned(
+        policy, not_partitioned, not_partitioned + 6, is_even{});
+
+    cu_stl::swap_ranges(policy, swap_a, swap_a + 4, swap_b);
+
+    const auto replace_end = cu_stl::replace_copy(
+        policy, replace_source, replace_source + 4, replace_output, 2, 9);
+    const auto replace_if_end = cu_stl::replace_copy_if(
+        policy, replace_source, replace_source + 4, replace_if_output, is_even{},
+        7);
+    const auto reverse_end = cu_stl::reverse_copy(
+        policy, replace_source, replace_source + 4, reverse_output);
+
+    if(block.thread_rank() == 0U)
+    {
+      results[0] = partitioned_result ? 1 : 0;
+      results[1] = not_partitioned_result ? 1 : 0;
+      results[2] = swap_a[0];
+      results[3] = swap_a[3];
+      results[4] = swap_b[0];
+      results[5] = swap_b[3];
+      results[6] = static_cast<int>(replace_end - replace_output);
+      results[7] = replace_output[0];
+      results[8] = replace_output[1];
+      results[9] = replace_output[3];
+      results[10] = static_cast<int>(replace_if_end - replace_if_output);
+      results[11] = replace_if_output[0];
+      results[12] = replace_if_output[1];
+      results[13] = replace_if_output[3];
+      results[14] = static_cast<int>(reverse_end - reverse_output);
+      results[15] = reverse_output[0];
+      results[16] = reverse_output[3];
+    }
+  }
+
+  __global__ void group_compaction_classic_kernel(
+      int* remove_input, int* copy_input, int* remove_copy_output,
+      int* remove_copy_if_output, int* partition_true_output,
+      int* partition_false_output, int* results, void* scratch,
+      std::size_t scratch_bytes)
+  {
+    auto block = cg::this_thread_block();
+    auto policy =
+        cu_stl::execution::device_scratch(block, scratch, scratch_bytes);
+    const auto remove_copy_end = cu_stl::remove_copy(
+        policy, remove_input, remove_input + 5, remove_copy_output, 2);
+    const auto remove_copy_if_end = cu_stl::remove_copy_if(
+        policy, copy_input, copy_input + 6, remove_copy_if_output, is_even{});
+    const auto partition_end = cu_stl::partition_copy(
+        policy, copy_input, copy_input + 6, partition_true_output,
+        partition_false_output, is_even{});
+    if(block.thread_rank() == 0U)
+    {
+      results[0] = remove_copy_end == remove_copy_output + 3 ? 1 : 0;
+      results[1] = remove_copy_if_end == remove_copy_if_output + 3 ? 1 : 0;
+      results[2] = partition_end.first == partition_true_output + 3 ? 1 : 0;
+      results[3] = partition_end.second == partition_false_output + 3 ? 1 : 0;
+    }
+  }
+
+  __global__ void serial_classic_algorithms_kernel(int* results)
+  {
+    cu_stl::execution::device_single_thread policy{};
+
+    int shifted_left[5] = {1, 2, 3, 4, 5};
+    auto left_end = cu_stl::shift_left(policy, shifted_left, shifted_left + 5, 2);
+    results[0] = static_cast<int>(left_end - shifted_left);
+    results[1] = shifted_left[0];
+    results[2] = shifted_left[1];
+    results[3] = shifted_left[2];
+
+    int shifted_right[5] = {1, 2, 3, 4, 5};
+    auto right_begin =
+        cu_stl::shift_right(policy, shifted_right, shifted_right + 5, 2);
+    results[4] = static_cast<int>(right_begin - shifted_right);
+    results[5] = shifted_right[2];
+    results[6] = shifted_right[3];
+    results[7] = shifted_right[4];
+
+    int permutation_a[4] = {1, 2, 3, 4};
+    int permutation_b[4] = {4, 2, 1, 3};
+    int permutation_c[4] = {1, 2, 3, 3};
+    results[8] = cu_stl::is_permutation(
+                      policy, permutation_a, permutation_a + 4, permutation_b,
+                      permutation_b + 4)
+                      ? 1
+                      : 0;
+    results[9] = cu_stl::is_permutation(
+                      policy, permutation_a, permutation_a + 4, permutation_c,
+                      permutation_c + 4)
+                      ? 1
+                      : 0;
+    results[10] = cu_stl::is_permutation(
+                       policy, permutation_a, permutation_a + 4, permutation_b)
+                       ? 1
+                       : 0;
+
+    int lex_a[3] = {1, 2, 3};
+    int lex_b[3] = {1, 2, 4};
+    results[11] = cu_stl::lexicographical_compare(
+                       policy, lex_a, lex_a + 3, lex_b, lex_b + 3)
+                       ? 1
+                       : 0;
+    results[12] = cu_stl::lexicographical_compare(
+                       policy, lex_b, lex_b + 3, lex_a, lex_a + 3)
+                       ? 1
+                       : 0;
+
+    int partition_input[5] = {1, 2, 3, 4, 5};
+    int partition_true[3] = {0, 0, 0};
+    int partition_false[3] = {0, 0, 0};
+    auto partition_result = cu_stl::partition_copy(
+        policy, partition_input, partition_input + 5, partition_true,
+        partition_false, is_even{});
+    results[13] = static_cast<int>(partition_result.first - partition_true);
+    results[14] = static_cast<int>(partition_result.second - partition_false);
+    results[15] = partition_true[0];
+    results[16] = partition_false[0];
+
+    int partitioned[4] = {2, 4, 1, 3};
+    int not_partitioned[3] = {2, 1, 4};
+    results[17] = cu_stl::is_partitioned(
+                       policy, partitioned, partitioned + 4, is_even{})
+                       ? 1
+                       : 0;
+    results[18] = cu_stl::is_partitioned(
+                       policy, not_partitioned, not_partitioned + 3, is_even{})
+                       ? 1
+                       : 0;
+
+    int swap_a[3] = {1, 2, 3};
+    int swap_b[3] = {4, 5, 6};
+    cu_stl::swap_ranges(policy, swap_a, swap_a + 3, swap_b);
+    results[19] = swap_a[0];
+    results[20] = swap_b[0];
+
+    int population[3] = {1, 2, 3};
+    int sample_values[3] = {0, 0, 0};
+    device_rng generator{};
+    auto sample_end = cu_stl::sample(policy, population, population + 3,
+                                     sample_values, 3, generator);
+    results[21] = static_cast<int>(sample_end - sample_values);
+    results[22] = sample_values[0];
+    results[23] = sample_values[2];
+
+    int remove_source[4] = {1, 2, 1, 3};
+    int remove_result[4] = {0, 0, 0, 0};
+    auto remove_end =
+        cu_stl::remove_copy(policy, remove_source, remove_source + 4,
+                            remove_result, 1);
+    results[24] = static_cast<int>(remove_end - remove_result);
+    results[25] = remove_result[0];
+    results[26] = remove_result[1];
+
+    int remove_if_result[4] = {0, 0, 0, 0};
+    auto remove_if_end = cu_stl::remove_copy_if(
+        policy, remove_source, remove_source + 4, remove_if_result,
+        is_one{});
+    results[27] = static_cast<int>(remove_if_end - remove_if_result);
+    results[28] = remove_if_result[0];
+
+    int replace_result[4] = {0, 0, 0, 0};
+    auto replace_end = cu_stl::replace_copy(
+        policy, remove_source, remove_source + 4, replace_result, 1, 9);
+    results[29] = static_cast<int>(replace_end - replace_result);
+    results[30] = replace_result[0];
+
+    int replace_if_result[4] = {0, 0, 0, 0};
+    auto replace_if_end = cu_stl::replace_copy_if(
+        policy, remove_source, remove_source + 4, replace_if_result, is_even{},
+        8);
+    results[31] = static_cast<int>(replace_if_end - replace_if_result);
+    results[32] = replace_if_result[1];
+
+    int reverse_result[4] = {0, 0, 0, 0};
+    auto reverse_end = cu_stl::reverse_copy(
+        policy, remove_source, remove_source + 4, reverse_result);
+    results[33] = static_cast<int>(reverse_end - reverse_result);
+    results[34] = reverse_result[0];
+    results[35] = reverse_result[3];
   }
 
   bool cooperative_launch_supported()
@@ -2694,4 +2937,260 @@ TEST(DeviceAlgorithms, SerialMergeSetPermutationAlgorithms)
     EXPECT_EQ(results[index], expected[index]) << "result index " << index;
 
   cudaFree(results);
+}
+
+
+TEST(DeviceAlgorithms, SerialClassicAlgorithms)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  int* results = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&results),
+                              36 * sizeof(int)),
+            cudaSuccess);
+
+  serial_classic_algorithms_kernel<<<1, 1>>>(results);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+  const int expected[36] = {3, 3, 4, 5, 2, 1, 2, 3, 1, 0, 1, 1, 0,
+                            2, 3, 2, 1, 1, 0, 4, 1, 3, 1, 3, 2, 2, 3,
+                            2, 2, 4, 9, 4, 8, 4, 3, 1};
+  for(int index = 0; index < 36; ++index)
+    EXPECT_EQ(results[index], expected[index]) << "result index " << index;
+
+  cudaFree(results);
+}
+
+
+TEST(DeviceAlgorithms, GroupClassicAlgorithms)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  constexpr int count = 17;
+  int* partitioned = nullptr;
+  int* not_partitioned = nullptr;
+  int* swap_a = nullptr;
+  int* swap_b = nullptr;
+  int* replace_source = nullptr;
+  int* replace_output = nullptr;
+  int* replace_if_output = nullptr;
+  int* reverse_output = nullptr;
+  int* results = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&partitioned),
+                              6 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&not_partitioned),
+                              6 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&swap_a),
+                              4 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&swap_b),
+                              4 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&replace_source),
+                              4 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&replace_output),
+                              4 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&replace_if_output),
+                              4 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&reverse_output),
+                              4 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&results),
+                              count * sizeof(int)),
+            cudaSuccess);
+  const int expected[count] = {1, 0, 5, 8, 1, 4, 4, 1, 9, 4,
+                               4, 1, 7, 7, 4, 4, 1};
+  for(int block_size : {1, 4, 32, 40})
+  {
+    SCOPED_TRACE(block_size);
+    const int partitioned_values[6] = {2, 4, 6, 1, 3, 5};
+    const int not_partitioned_values[6] = {2, 1, 4, 3, 6, 5};
+    const int swap_a_values[4] = {1, 2, 3, 4};
+    const int swap_b_values[4] = {5, 6, 7, 8};
+    const int replace_source_values[4] = {1, 2, 3, 4};
+    for(int index = 0; index < 6; ++index)
+    {
+      partitioned[index] = partitioned_values[index];
+      not_partitioned[index] = not_partitioned_values[index];
+    }
+    for(int index = 0; index < 4; ++index)
+    {
+      swap_a[index] = swap_a_values[index];
+      swap_b[index] = swap_b_values[index];
+      replace_source[index] = replace_source_values[index];
+      replace_output[index] = 0;
+      replace_if_output[index] = 0;
+      reverse_output[index] = 0;
+    }
+    for(int index = 0; index < count; ++index)
+      results[index] = -1;
+    group_classic_algorithms_kernel<<<1, block_size>>>(
+        partitioned, not_partitioned, swap_a, swap_b, replace_source,
+        replace_output, replace_if_output, reverse_output, results);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    for(int index = 0; index < count; ++index)
+      EXPECT_EQ(results[index], expected[index])
+          << "result index " << index;
+  }
+  cudaFree(partitioned);
+  cudaFree(not_partitioned);
+  cudaFree(swap_a);
+  cudaFree(swap_b);
+  cudaFree(replace_source);
+  cudaFree(replace_output);
+  cudaFree(replace_if_output);
+  cudaFree(reverse_output);
+  cudaFree(results);
+}
+
+TEST(DeviceAlgorithms, GroupCompactionClassicAlgorithms)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  constexpr int result_count = 4;
+  int* remove_input = nullptr;
+  int* copy_input = nullptr;
+  int* remove_copy_output = nullptr;
+  int* remove_copy_if_output = nullptr;
+  int* partition_true_output = nullptr;
+  int* partition_false_output = nullptr;
+  int* results = nullptr;
+  void* scratch = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&remove_input),
+                              5 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&copy_input),
+                              6 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&remove_copy_output),
+                              6 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&remove_copy_if_output),
+                              6 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&partition_true_output),
+                              6 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&partition_false_output),
+                              6 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&results),
+                              result_count * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(&scratch, 4096), cudaSuccess);
+  const int remove_values[5] = {1, 2, 3, 2, 4};
+  for(int index = 0; index < 5; ++index)
+    remove_input[index] = remove_values[index];
+  for(int index = 0; index < 6; ++index)
+  {
+    copy_input[index] = index + 1;
+    remove_copy_output[index] = -1;
+    remove_copy_if_output[index] = -1;
+    partition_true_output[index] = -1;
+    partition_false_output[index] = -1;
+  }
+
+  for(int block_size : {1, 4, 32, 40})
+  {
+    SCOPED_TRACE(block_size);
+    for(int index = 0; index < result_count; ++index)
+      results[index] = -1;
+    group_compaction_classic_kernel<<<1, block_size>>>(
+        remove_input, copy_input, remove_copy_output, remove_copy_if_output,
+        partition_true_output, partition_false_output, results, scratch, 4096);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    for(int index = 0; index < result_count; ++index)
+      EXPECT_EQ(results[index], 1) << "result index " << index;
+    const int expected_remove_copy[3] = {1, 3, 4};
+    const int expected_remove_copy_if[3] = {1, 3, 5};
+    const int expected_partition_true[3] = {2, 4, 6};
+    const int expected_partition_false[3] = {1, 3, 5};
+    for(int index = 0; index < 3; ++index)
+    {
+      EXPECT_EQ(remove_copy_output[index], expected_remove_copy[index]);
+      EXPECT_EQ(remove_copy_if_output[index], expected_remove_copy_if[index]);
+      EXPECT_EQ(partition_true_output[index], expected_partition_true[index]);
+      EXPECT_EQ(partition_false_output[index],
+                expected_partition_false[index]);
+    }
+  }
+
+  cudaFree(remove_input);
+  cudaFree(copy_input);
+  cudaFree(remove_copy_output);
+  cudaFree(remove_copy_if_output);
+  cudaFree(partition_true_output);
+  cudaFree(partition_false_output);
+  cudaFree(results);
+  cudaFree(scratch);
+}
+
+TEST(DeviceAlgorithms, TransformNumericOperations)
+{
+  if(!has_cuda_device())
+    GTEST_SKIP() << "no CUDA device";
+  constexpr int count = 9;
+  int* input = nullptr;
+  int* output = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&input),
+                              count * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&output),
+                              (3 + 3 * count) * sizeof(int)),
+            cudaSuccess);
+  for(int index = 0; index < count; ++index)
+    input[index] = index + 1;
+
+  int expected_inclusive[count] = {};
+  int expected_inclusive_init[count] = {};
+  int expected_exclusive[count] = {};
+  int inclusive = 0;
+  int inclusive_init = 10;
+  int exclusive = 10;
+  for(int index = 0; index < count; ++index)
+  {
+    inclusive += (index + 1) * 2;
+    expected_inclusive[index] = inclusive;
+    inclusive_init += (index + 1) * 2;
+    expected_inclusive_init[index] = inclusive_init;
+    expected_exclusive[index] = exclusive;
+    exclusive += (index + 1) * 2;
+  }
+
+  auto verify = [&](const char* label) {
+    EXPECT_EQ(output[0], 100) << label;
+    EXPECT_EQ(output[1], 285) << label;
+    EXPECT_EQ(output[2], 285) << label;
+    for(int index = 0; index < count; ++index)
+    {
+      EXPECT_EQ(output[3 + index], expected_inclusive[index])
+          << label << " inclusive index " << index;
+      EXPECT_EQ(output[3 + count + index], expected_inclusive_init[index])
+          << label << " inclusive init index " << index;
+      EXPECT_EQ(output[3 + 2 * count + index], expected_exclusive[index])
+          << label << " exclusive index " << index;
+    }
+  };
+
+  transform_numeric_single_thread_kernel<<<1, 1>>>(input, output, count);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  verify("single-thread");
+
+  for(int block_size : {1, 4, 32})
+  {
+    SCOPED_TRACE(block_size);
+    for(int index = 0; index < 3 + 3 * count; ++index)
+      output[index] = -1;
+    transform_numeric_block_kernel<<<1, block_size>>>(input, output, count);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    verify("block");
+  }
+
+  cudaFree(input);
+  cudaFree(output);
 }

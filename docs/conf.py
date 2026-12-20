@@ -10,8 +10,8 @@ DOXYGEN_XML = ROOT / "build" / "docs" / "doxygen" / "xml"
 project = "cuSTL"
 author = "Christian Buchner"
 copyright = "2026, Christian Buchner"
-version = "0.3.0"
-release = "0.3.0"
+version = "0.4.0"
+release = "0.4.0"
 
 extensions = [
     "myst_parser",
@@ -34,6 +34,6 @@ myst_heading_anchors = 3
 myst_enable_extensions = ["colon_fence", "deflist"]
 
 html_theme = "furo"
-html_title = "cuSTL 0.3.0 documentation"
+html_title = "cuSTL 0.4.0 documentation"
 html_baseurl = "https://cbuchner1.github.io/cuSTL/"
 html_static_path = []

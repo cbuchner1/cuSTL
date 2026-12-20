@@ -507,24 +507,79 @@ namespace cu_stl
       detail::system_lock_guard guard(mutex_);
       if(size_ < 2)
         return;
-      node_base* current = sentinel_.next;
+      node_base* list = sentinel_.next;
       sentinel_.next = nullptr;
-      size_type working_size = 0;
-      while(current != nullptr)
+      for(size_type width = 1; width < size_; width *= 2)
       {
-        node_base* next = current->next;
-        current->next = nullptr;
-        node_base* before = &sentinel_;
-        while(before->next != nullptr &&
-              !compare(static_cast<node*>(current)->value,
-                       static_cast<node*>(before->next)->value))
-          before = before->next;
-        current->next = before->next;
-        before->next = current;
-        ++working_size;
-        current = next;
+        node_base* current = list;
+        node_base* new_head = nullptr;
+        node_base* new_tail = nullptr;
+        while(current != nullptr)
+        {
+          node_base* left = current;
+          node_base* left_end = left;
+          for(size_type index = 1;
+              index < width && left_end->next != nullptr; ++index)
+            left_end = left_end->next;
+          node_base* right = left_end->next;
+          left_end->next = nullptr;
+          node_base* right_end = right;
+          if(right != nullptr)
+          {
+            for(size_type index = 1;
+                index < width && right_end->next != nullptr; ++index)
+              right_end = right_end->next;
+          }
+          node_base* next = nullptr;
+          if(right_end != nullptr)
+          {
+            next = right_end->next;
+            right_end->next = nullptr;
+          }
+          node_base* merged_head = nullptr;
+          node_base* merged_tail = nullptr;
+          while(left != nullptr && right != nullptr)
+          {
+            node_base* chosen;
+            if(compare(static_cast<node*>(right)->value,
+                       static_cast<node*>(left)->value))
+            {
+              chosen = right;
+              right = right->next;
+            }
+            else
+            {
+              chosen = left;
+              left = left->next;
+            }
+            chosen->next = nullptr;
+            if(merged_tail != nullptr)
+              merged_tail->next = chosen;
+            else
+              merged_head = chosen;
+            merged_tail = chosen;
+          }
+          node_base* remaining = left != nullptr ? left : right;
+          if(remaining != nullptr)
+          {
+            if(merged_tail != nullptr)
+              merged_tail->next = remaining;
+            else
+              merged_head = remaining;
+            while(remaining->next != nullptr)
+              remaining = remaining->next;
+            merged_tail = remaining;
+          }
+          if(new_tail != nullptr)
+            new_tail->next = merged_head;
+          else
+            new_head = merged_head;
+          new_tail = merged_tail;
+          current = next;
+        }
+        list = new_head;
       }
-      size_ = working_size;
+      sentinel_.next = list;
     }
 
     __host__ __device__ void sort()
@@ -913,5 +968,23 @@ namespace cu_stl
   {
     template<class T>
     struct is_ordered_container<forward_list<T>> : std::true_type {};
+  }
+
+  template<class T>
+  __host__ __device__ typename forward_list<T>::size_type erase(
+      forward_list<T>& container, const T& value)
+  {
+    const auto old_size = container.size();
+    container.remove(value);
+    return old_size - container.size();
+  }
+
+  template<class T, class Predicate>
+  __host__ __device__ typename forward_list<T>::size_type erase_if(
+      forward_list<T>& container, Predicate predicate)
+  {
+    const auto old_size = container.size();
+    container.remove_if(predicate);
+    return old_size - container.size();
   }
 } // namespace cu_stl

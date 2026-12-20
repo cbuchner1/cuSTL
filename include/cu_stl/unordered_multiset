@@ -43,6 +43,8 @@ namespace cu_stl
     using const_pointer = const value_type*;
     using iterator = typename base_type::iterator;
     using const_iterator = typename base_type::const_iterator;
+    using local_iterator = typename base_type::local_iterator;
+    using const_local_iterator = typename base_type::const_local_iterator;
     using node_type = detail::node_handle<raw_node_type>;
 
     __host__ __device__ unordered_multiset() : base_type() {}
@@ -197,6 +199,34 @@ __host__ __device__ iterator insert(const value_type& value)
     {
       if(this == &other)
         return;
+      for(auto iterator = other.begin(); iterator != other.end();)
+      {
+        auto next = iterator;
+        ++next;
+        auto handle = other.extract(iterator);
+        insert(detail::move(handle));
+        iterator = next;
+      }
+    }
+
+    template<class Hash2, class KeyEqual2>
+    __host__ __device__ void merge(
+        unordered_multiset<Key, Hash2, KeyEqual2>& other)
+    {
+      for(auto iterator = other.begin(); iterator != other.end();)
+      {
+        auto next = iterator;
+        ++next;
+        auto handle = other.extract(iterator);
+        insert(detail::move(handle));
+        iterator = next;
+      }
+    }
+
+    template<class Hash2, class KeyEqual2>
+    __host__ __device__ void merge(
+        unordered_set<Key, Hash2, KeyEqual2>& other)
+    {
       for(auto iterator = other.begin(); iterator != other.end();)
       {
         auto next = iterator;

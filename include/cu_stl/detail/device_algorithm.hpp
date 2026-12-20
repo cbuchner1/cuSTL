@@ -137,7 +137,7 @@ namespace cu_stl
                     "cu_stl block reduction requires a trivially copyable "
                     "value type");
       __shared__ Value warp_partials[32];
-      auto warp = cooperative_groups::tiled_partition<32>(block);
+      auto warp = cooperative_groups::coalesced_threads();
       const unsigned int warp_index =
           block.thread_rank() / 32U;
       const unsigned int warp_count = (block.size() + 31U) / 32U;
@@ -505,6 +505,24 @@ namespace cu_stl
       {
         for(std::size_t index = 0; index < count; ++index)
           ++iterator;
+        return iterator;
+      }
+    }
+
+    template<class Iterator>
+    __device__ Iterator device_iterator_retreat(
+        Iterator iterator, std::size_t count)
+    {
+      static_assert(is_bidirectional_iterator<Iterator>::value,
+                    "device retreat requires bidirectional iterators");
+      using difference_type =
+          typename iterator_traits<Iterator>::difference_type;
+      if constexpr(is_random_access_iterator<Iterator>::value)
+        return iterator - static_cast<difference_type>(count);
+      else
+      {
+        for(std::size_t index = 0; index < count; ++index)
+          --iterator;
         return iterator;
       }
     }
@@ -928,6 +946,72 @@ namespace cu_stl
       device_policy_sync(policy);
       return result.has_value ? result.value : initial;
     }
+    template<class Policy, class ForwardIt, class T, class UnaryOperation,
+             class BinaryOperation>
+    __device__ T device_transform_reduce_values(
+        const Policy& policy, ForwardIt first, ForwardIt last, T initial,
+        UnaryOperation transform, BinaryOperation operation)
+    {
+      static_assert(is_forward_iterator<ForwardIt>::value,
+                    "device transform_reduce requires forward iterators");
+      device_policy_sync(policy);
+      auto range = device_partition_range(policy, first, last);
+      device_optional_value<T> local{false, initial};
+      if(device_policy_rank(policy) == 0U)
+        local = device_optional_value<T>{true, initial};
+      for(auto iterator = range.first; iterator != range.second; ++iterator)
+      {
+        T item = transform(*iterator);
+        if(!local.has_value)
+        {
+          local.has_value = true;
+          local.value = item;
+        }
+        else
+          local.value = operation(local.value, item);
+      }
+      const auto result = device_reduce_generic(
+          policy, local, device_optional_combine<T, BinaryOperation>{operation});
+      device_policy_sync(policy);
+      return result.has_value ? result.value : initial;
+    }
+
+    template<class Policy, class ForwardIt1, class ForwardIt2, class T,
+             class BinaryOperation, class BinaryTransform>
+    __device__ T device_transform_reduce_binary(
+        const Policy& policy, ForwardIt1 first1, ForwardIt1 last1,
+        ForwardIt2 first2, T initial, BinaryTransform transform,
+        BinaryOperation operation)
+    {
+      static_assert(
+          is_forward_iterator<ForwardIt1>::value &&
+              is_forward_iterator<ForwardIt2>::value,
+          "device transform_reduce requires forward iterators");
+      device_policy_sync(policy);
+      auto range = device_partition_range(policy, first1, last1);
+      const std::size_t offset = device_iterator_offset(first1, range.first);
+      auto second_iterator = device_iterator_advance(first2, offset);
+      device_optional_value<T> local{false, initial};
+      if(device_policy_rank(policy) == 0U)
+        local = device_optional_value<T>{true, initial};
+      for(auto iterator = range.first; iterator != range.second;
+          ++iterator, ++second_iterator)
+      {
+        T item = transform(*iterator, *second_iterator);
+        if(!local.has_value)
+        {
+          local.has_value = true;
+          local.value = item;
+        }
+        else
+          local.value = operation(local.value, item);
+      }
+      const auto result = device_reduce_generic(
+          policy, local, device_optional_combine<T, BinaryOperation>{operation});
+      device_policy_sync(policy);
+      return result.has_value ? result.value : initial;
+    }
+
 #if defined(__CUDACC__)
     template<class T>
     struct device_block_scan_result
@@ -1097,6 +1181,25 @@ namespace cu_stl
       return local;
     }
 
+    template<class T, class ForwardIt, class Operation, class Transform>
+    __device__ device_optional_value<T> device_transform_scan_local_total(
+        ForwardIt first, ForwardIt last, Operation operation, Transform transform)
+    {
+      device_optional_value<T> local{false, T{}};
+      for(; first != last; ++first)
+      {
+        T item = transform(*first);
+        if(!local.has_value)
+        {
+          local.has_value = true;
+          local.value = item;
+        }
+        else
+          local.value = operation(local.value, item);
+      }
+      return local;
+    }
+
     template<class Policy, class ForwardIt, class OutputIt, class Operation>
     __device__ OutputIt device_inclusive_scan_no_init(
         const Policy& policy, ForwardIt first, ForwardIt last,
@@ -1228,6 +1331,151 @@ namespace cu_stl
           else
           {
             running = operation(running, *iterator);
+            *output = running;
+            ++output;
+          }
+        }
+        device_policy_sync(policy);
+        return device_iterator_advance(
+            result, device_iterator_distance(first, last));
+      }
+    }
+
+    template<class Policy, class ForwardIt, class OutputIt, class Operation,
+             class Transform>
+    __device__ OutputIt device_transform_inclusive_scan_no_init(
+        const Policy& policy, ForwardIt first, ForwardIt last, OutputIt result,
+        Operation operation, Transform transform)
+    {
+      using policy_type = remove_cvref_t<Policy>;
+      using value_type = remove_cvref_t<decltype(transform(*first))>;
+      static_assert(is_forward_iterator<ForwardIt>::value,
+                    "device transform_inclusive_scan requires forward "
+                    "iterators");
+      static_assert(
+          is_forward_iterator<OutputIt>::value,
+          "device transform_inclusive_scan requires a forward output iterator");
+      if constexpr(is_same<policy_type,
+                           execution::device_single_thread>::value)
+      {
+        if(first == last)
+          return result;
+        value_type running = transform(*first);
+        *result = running;
+        ++result;
+        for(++first; first != last; ++first)
+        {
+          running = operation(running, transform(*first));
+          *result = running;
+          ++result;
+        }
+        return result;
+      }
+      else
+      {
+        static_assert(
+            is_trivially_copyable<device_optional_value<value_type>>::value,
+            "cu_stl transform scan requires a trivially copyable value type");
+        static_assert(
+            is_default_constructible<value_type>::value,
+            "cu_stl transform scan requires a default-constructible value "
+            "type for group scopes");
+        device_policy_sync(policy);
+        auto range = device_partition_range(policy, first, last);
+        const auto local = device_transform_scan_local_total<value_type>(
+            range.first, range.second, operation, transform);
+        const auto prefix =
+            device_group_exclusive_scan(policy, local, operation);
+        device_optional_value<value_type> running = prefix;
+        auto output = device_iterator_advance(
+            result, device_iterator_offset(first, range.first));
+        for(auto iterator = range.first; iterator != range.second;
+            ++iterator)
+        {
+          const value_type item = transform(*iterator);
+          if(running.has_value)
+            running.value = operation(running.value, item);
+          else
+          {
+            running.has_value = true;
+            running.value = item;
+          }
+          *output = running.value;
+          ++output;
+        }
+        device_policy_sync(policy);
+        return device_iterator_advance(
+            result, device_iterator_distance(first, last));
+      }
+    }
+
+    template<bool Exclusive, class Policy, class ForwardIt, class OutputIt,
+             class T, class Operation, class Transform>
+    __device__ OutputIt device_transform_scan_with_init(
+        const Policy& policy, ForwardIt first, ForwardIt last, OutputIt result,
+        T initial, Operation operation, Transform transform)
+    {
+      using policy_type = remove_cvref_t<Policy>;
+      static_assert(is_forward_iterator<ForwardIt>::value,
+                    "device transform scan requires forward iterators");
+      static_assert(
+          is_forward_iterator<OutputIt>::value,
+          "device transform scan requires a forward output iterator");
+      if constexpr(is_same<policy_type,
+                           execution::device_single_thread>::value)
+      {
+        T running = initial;
+        for(; first != last; ++first)
+        {
+          const T item = transform(*first);
+          if constexpr(Exclusive)
+          {
+            *result = running;
+            ++result;
+            running = operation(running, item);
+          }
+          else
+          {
+            running = operation(running, item);
+            *result = running;
+            ++result;
+          }
+        }
+        return result;
+      }
+      else
+      {
+        static_assert(
+            is_trivially_copyable<device_optional_value<T>>::value,
+            "cu_stl transform scan requires a trivially copyable value type");
+        static_assert(
+            is_default_constructible<T>::value,
+            "cu_stl transform scan requires a default-constructible value "
+            "type for group scopes");
+        device_policy_sync(policy);
+        auto range = device_partition_range(policy, first, last);
+        const auto local = device_transform_scan_local_total<T>(
+            range.first, range.second, operation, transform);
+        const auto prefix =
+            device_group_exclusive_scan(policy, local, operation);
+        T running = initial;
+        if(prefix.has_value)
+          running = operation(initial, prefix.value);
+        auto output = device_iterator_advance(
+            result, device_iterator_offset(first, range.first));
+        for(auto iterator = range.first; iterator != range.second;
+            ++iterator)
+        {
+          const T item = transform(*iterator);
+          if constexpr(Exclusive)
+          {
+            *output = running;
+            ++output;
+            running = operation(running, item);
+          }
+          else
+          {
+            running = operation(running, item);
             *output = running;
             ++output;
           }

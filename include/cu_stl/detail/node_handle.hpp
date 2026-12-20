@@ -153,9 +153,9 @@ namespace cu_stl
         return this->node_->value;
       }
 
-      __host__ __device__ const Key& key() const noexcept
+      __host__ __device__ Key& key() const noexcept
       {
-        return this->node_->value.first;
+        return const_cast<Key&>(this->node_->value.first);
       }
 
       __host__ __device__ T& mapped() const noexcept

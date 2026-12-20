@@ -6,6 +6,8 @@
 // headers so a missing paired declaration is caught at compile time.
 
 #include <cu_stl/algorithm>
+#include <cu_stl/charconv>
+#include <cu_stl/variant>
 #include <cu_stl/map>
 #include <cu_stl/numeric>
 #include <cu_stl/optional>
@@ -31,6 +33,9 @@ TEST(HeaderStructure, StandardHeadersExposeComponents)
   static_assert(sizeof(cu_stl::queue<int>) > 0);
   static_assert(sizeof(cu_stl::priority_queue<int>) > 0);
   static_assert(sizeof(cu_stl::optional<int>) > 0);
+  static_assert(sizeof(cu_stl::to_chars_result) > 0);
+  static_assert(sizeof(cu_stl::from_chars_result) > 0);
+  static_assert(sizeof(cu_stl::variant<int, double>) > 0);
   static_assert(sizeof(cu_stl::span<int>) > 0);
   static_assert(cu_stl::dynamic_extent > 0);
 

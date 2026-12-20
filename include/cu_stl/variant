@@ -1,0 +1,507 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/config.hpp"
+#include "detail/errors.hpp"
+#include "detail/utility.hpp"
+#include <cu_managed/memory>
+#include <cu_stl/type_traits>
+#include <cu_stl/utility>
+
+#include <cstddef>
+#include <type_traits>
+
+namespace cu_stl
+{
+  inline constexpr std::size_t variant_npos =
+      static_cast<std::size_t>(-1);
+
+  template<class... Types>
+  class variant;
+
+  template<class... Types>
+  struct variant_size;
+
+  template<std::size_t Index, class Variant>
+  struct variant_alternative;
+
+  template<class Type, class... Types>
+  struct variant_index_of;
+
+  namespace detail
+  {
+    template<class... Types>
+    struct variant_storage_traits;
+
+    template<>
+    struct variant_storage_traits<>
+    {
+      static constexpr std::size_t size = 1;
+      static constexpr std::size_t alignment = 1;
+    };
+
+    template<class T, class... Rest>
+    struct variant_storage_traits<T, Rest...>
+    {
+      using rest = variant_storage_traits<Rest...>;
+      static constexpr std::size_t size =
+          sizeof(T) > rest::size ? sizeof(T) : rest::size;
+      static constexpr std::size_t alignment =
+          alignof(T) > rest::alignment ? alignof(T) : rest::alignment;
+    };
+  } // namespace detail
+
+  template<class... Types>
+  struct variant_size<variant<Types...>>
+      : integral_constant<std::size_t, sizeof...(Types)>
+  {
+  };
+  template<class Variant>
+  struct variant_size<const Variant> : variant_size<Variant>
+  {
+  };
+  template<class Variant>
+  struct variant_size<volatile Variant> : variant_size<Variant>
+  {
+  };
+  template<class Variant>
+  struct variant_size<const volatile Variant> : variant_size<Variant>
+  {
+  };
+  template<class Variant>
+  inline constexpr std::size_t variant_size_v = variant_size<Variant>::value;
+
+  template<class T, class U, class... Rest>
+  struct variant_index_of<T, U, Rest...>
+  {
+    static constexpr std::size_t rest =
+        variant_index_of<T, Rest...>::value;
+    static constexpr std::size_t value =
+        is_same<T, U>::value
+            ? 0
+            : (rest == variant_npos ? variant_npos : rest + 1);
+  };
+  template<class T>
+  struct variant_index_of<T>
+  {
+    static constexpr std::size_t value = variant_npos;
+  };
+
+  template<std::size_t Index, class T, class... Rest>
+  struct variant_alternative<Index, variant<T, Rest...>>
+      : variant_alternative<Index - 1, variant<Rest...>>
+  {
+  };
+  template<class T, class... Rest>
+  struct variant_alternative<0, variant<T, Rest...>>
+  {
+    using type = T;
+  };
+  template<std::size_t Index, class Variant>
+  using variant_alternative_t =
+      typename variant_alternative<Index, Variant>::type;
+
+  struct monostate
+  {
+  };
+
+  __host__ __device__ constexpr bool operator==(
+      monostate, monostate) noexcept
+  {
+    return true;
+  }
+  __host__ __device__ constexpr bool operator!=(
+      monostate, monostate) noexcept
+  {
+    return false;
+  }
+
+  template<class... Types>
+  class variant
+  {
+    static constexpr std::size_t storage_size =
+        detail::variant_storage_traits<Types...>::size;
+    static constexpr std::size_t storage_alignment =
+        detail::variant_storage_traits<Types...>::alignment;
+
+    alignas(storage_alignment) unsigned char storage_[storage_size];
+    std::size_t index_ = variant_npos;
+
+    template<std::size_t Index>
+    using alternative =
+        typename variant_alternative<Index, variant>::type;
+
+    template<std::size_t Index>
+    __host__ __device__ alternative<Index>* alternative_pointer() noexcept
+    {
+      return reinterpret_cast<alternative<Index>*>(storage_);
+    }
+
+    template<std::size_t Index>
+    __host__ __device__ const alternative<Index>* alternative_pointer()
+        const noexcept
+    {
+      return reinterpret_cast<const alternative<Index>*>(storage_);
+    }
+
+    template<std::size_t Index, class... Args>
+    __host__ __device__ void construct_alternative(Args&&... args)
+    {
+      cu_managed::construct_at(
+          alternative_pointer<Index>(),
+          cu_stl::forward<Args>(args)...);
+    }
+
+    template<std::size_t Index>
+    __host__ __device__ void destroy_active()
+    {
+      if constexpr(Index < sizeof...(Types))
+      {
+        if(index_ == Index)
+          cu_managed::destroy_at(alternative_pointer<Index>());
+        else
+          destroy_active<Index + 1>();
+      }
+    }
+
+    template<std::size_t Index>
+    __host__ __device__ void copy_construct_from(const variant& other)
+    {
+      if constexpr(Index < sizeof...(Types))
+      {
+        if(other.index_ == Index)
+          construct_alternative<Index>(*other.alternative_pointer<Index>());
+        else
+          copy_construct_from<Index + 1>(other);
+      }
+    }
+
+    template<std::size_t Index>
+    __host__ __device__ void move_construct_from(variant& other)
+    {
+      if constexpr(Index < sizeof...(Types))
+      {
+        if(other.index_ == Index)
+          construct_alternative<Index>(
+              cu_stl::move(*other.alternative_pointer<Index>()));
+        else
+          move_construct_from<Index + 1>(other);
+      }
+    }
+
+    __host__ __device__ void reset() noexcept
+    {
+      if(index_ != variant_npos)
+      {
+        destroy_active<0>();
+        index_ = variant_npos;
+      }
+    }
+
+  public:
+    __host__ __device__ variant()
+    {
+      static_assert(sizeof...(Types) > 0,
+                    "cu_stl::variant requires at least one alternative");
+      construct_alternative<0>();
+      index_ = 0;
+    }
+
+    __host__ __device__ variant(const variant& other)
+    {
+      if(other.index_ != variant_npos)
+      {
+        copy_construct_from<0>(other);
+        index_ = other.index_;
+      }
+    }
+
+    __host__ __device__ variant(variant&& other)
+    {
+      if(other.index_ != variant_npos)
+      {
+        move_construct_from<0>(other);
+        index_ = other.index_;
+      }
+    }
+
+    template<class T,
+             enable_if_t<
+                 !is_same<remove_cvref_t<T>, variant>::value &&
+                     (variant_index_of<remove_cvref_t<T>, Types...>::value !=
+                      variant_npos),
+                 int> = 0>
+    __host__ __device__ variant(T&& value)
+    {
+      constexpr std::size_t index =
+          variant_index_of<remove_cvref_t<T>, Types...>::value;
+      construct_alternative<index>(cu_stl::forward<T>(value));
+      index_ = index;
+    }
+
+    template<class T, class... Args>
+    __host__ __device__ explicit variant(in_place_type_t<T>, Args&&... args)
+    {
+      constexpr std::size_t index =
+          variant_index_of<remove_cvref_t<T>, Types...>::value;
+      static_assert(index != variant_npos,
+                    "cu_stl::variant in_place_type requires an alternative "
+                    "type");
+      construct_alternative<index>(cu_stl::forward<Args>(args)...);
+      index_ = index;
+    }
+
+    template<std::size_t Index, class... Args>
+    __host__ __device__ explicit variant(
+        in_place_index_t<Index>, Args&&... args)
+    {
+      static_assert(Index < sizeof...(Types),
+                    "cu_stl::variant in_place_index is out of range");
+      construct_alternative<Index>(cu_stl::forward<Args>(args)...);
+      index_ = Index;
+    }
+
+    __host__ __device__ ~variant()
+    {
+      reset();
+    }
+
+    __host__ __device__ variant& operator=(const variant& other)
+    {
+      if(this != &other)
+      {
+        reset();
+        if(other.index_ != variant_npos)
+        {
+          copy_construct_from<0>(other);
+          index_ = other.index_;
+        }
+      }
+      return *this;
+    }
+
+    __host__ __device__ variant& operator=(variant&& other)
+    {
+      if(this != &other)
+      {
+        reset();
+        if(other.index_ != variant_npos)
+        {
+          move_construct_from<0>(other);
+          index_ = other.index_;
+        }
+      }
+      return *this;
+    }
+
+    template<class T,
+             enable_if_t<
+                 !is_same<remove_cvref_t<T>, variant>::value &&
+                     (variant_index_of<remove_cvref_t<T>, Types...>::value !=
+                      variant_npos),
+                 int> = 0>
+    __host__ __device__ variant& operator=(T&& value)
+    {
+      constexpr std::size_t index =
+          variant_index_of<remove_cvref_t<T>, Types...>::value;
+      reset();
+      construct_alternative<index>(cu_stl::forward<T>(value));
+      index_ = index;
+      return *this;
+    }
+
+    template<std::size_t Index, class... Args>
+    __host__ __device__ alternative<Index>& emplace(Args&&... args)
+    {
+      static_assert(Index < sizeof...(Types),
+                    "cu_stl::variant emplace index is out of range");
+      reset();
+      construct_alternative<Index>(cu_stl::forward<Args>(args)...);
+      index_ = Index;
+      return *alternative_pointer<Index>();
+    }
+
+    template<class T, class... Args>
+    __host__ __device__ T& emplace(Args&&... args)
+    {
+      constexpr std::size_t index =
+          variant_index_of<remove_cvref_t<T>, Types...>::value;
+      static_assert(index != variant_npos,
+                    "cu_stl::variant emplace requires an alternative type");
+      return emplace<index>(cu_stl::forward<Args>(args)...);
+    }
+
+    __host__ __device__ std::size_t index() const noexcept
+    {
+      return index_;
+    }
+
+    __host__ __device__ bool valueless_by_exception() const noexcept
+    {
+      return index_ == variant_npos;
+    }
+
+    __host__ __device__ void swap(variant& other)
+    {
+      if(this == &other)
+        return;
+      variant temporary(cu_stl::move(*this));
+      *this = cu_stl::move(other);
+      other = cu_stl::move(temporary);
+    }
+
+    template<std::size_t Index>
+    __host__ __device__ alternative<Index>& get()
+    {
+      if(index_ != Index)
+        detail::fail_out_of_range(
+            "cu_stl::variant: wrong alternative index");
+      return *alternative_pointer<Index>();
+    }
+
+    template<std::size_t Index>
+    __host__ __device__ const alternative<Index>& get() const
+    {
+      if(index_ != Index)
+        detail::fail_out_of_range(
+            "cu_stl::variant: wrong alternative index");
+      return *alternative_pointer<Index>();
+    }
+
+    template<std::size_t Index>
+    __host__ __device__ alternative<Index>* get_if() noexcept
+    {
+      return index_ == Index ? alternative_pointer<Index>() : nullptr;
+    }
+
+    template<std::size_t Index>
+    __host__ __device__ const alternative<Index>* get_if() const noexcept
+    {
+      return index_ == Index ? alternative_pointer<Index>() : nullptr;
+    }
+  };
+
+  template<std::size_t Index, class... Types>
+  __host__ __device__ variant_alternative_t<Index, variant<Types...>>& get(
+      variant<Types...>& value)
+  {
+    return value.template get<Index>();
+  }
+
+  template<std::size_t Index, class... Types>
+  __host__ __device__ const variant_alternative_t<Index, variant<Types...>>&
+  get(const variant<Types...>& value)
+  {
+    return value.template get<Index>();
+  }
+
+  template<class T, class... Types>
+  __host__ __device__ T& get(variant<Types...>& value)
+  {
+    constexpr std::size_t index =
+        variant_index_of<remove_cvref_t<T>, Types...>::value;
+    static_assert(index != variant_npos,
+                  "cu_stl::get<T> requires T to be an alternative");
+    return value.template get<index>();
+  }
+
+  template<class T, class... Types>
+  __host__ __device__ const T& get(const variant<Types...>& value)
+  {
+    constexpr std::size_t index =
+        variant_index_of<remove_cvref_t<T>, Types...>::value;
+    static_assert(index != variant_npos,
+                  "cu_stl::get<T> requires T to be an alternative");
+    return value.template get<index>();
+  }
+
+  template<std::size_t Index, class... Types>
+  __host__ __device__ variant_alternative_t<Index, variant<Types...>>*
+  get_if(variant<Types...>* value) noexcept
+  {
+    return value == nullptr ? nullptr : value->template get_if<Index>();
+  }
+
+  template<std::size_t Index, class... Types>
+  __host__ __device__
+      const variant_alternative_t<Index, variant<Types...>>*
+      get_if(const variant<Types...>* value) noexcept
+  {
+    return value == nullptr ? nullptr : value->template get_if<Index>();
+  }
+
+  template<class T, class... Types>
+  __host__ __device__ T* get_if(variant<Types...>* value) noexcept
+  {
+    constexpr std::size_t index =
+        variant_index_of<remove_cvref_t<T>, Types...>::value;
+    static_assert(index != variant_npos,
+                  "cu_stl::get_if<T> requires T to be an alternative");
+    return value == nullptr ? nullptr : value->template get_if<index>();
+  }
+
+  template<class T, class... Types>
+  __host__ __device__ const T* get_if(
+      const variant<Types...>* value) noexcept
+  {
+    constexpr std::size_t index =
+        variant_index_of<remove_cvref_t<T>, Types...>::value;
+    static_assert(index != variant_npos,
+                  "cu_stl::get_if<T> requires T to be an alternative");
+    return value == nullptr ? nullptr : value->template get_if<index>();
+  }
+
+  template<class T, class... Types>
+  __host__ __device__ bool holds_alternative(
+      const variant<Types...>& value) noexcept
+  {
+    constexpr std::size_t index =
+        variant_index_of<remove_cvref_t<T>, Types...>::value;
+    static_assert(index != variant_npos,
+                  "cu_stl::holds_alternative requires T to be an alternative");
+    return value.index() == index;
+  }
+
+  namespace detail
+  {
+    template<std::size_t Index, class Visitor, class Variant>
+    __host__ __device__ auto visit_dispatch(Visitor&& visitor, Variant& value)
+        -> decltype(cu_stl::forward<Visitor>(visitor)(get<0>(value)))
+    {
+      using result_type =
+          decltype(cu_stl::forward<Visitor>(visitor)(get<0>(value)));
+      if constexpr(Index < variant_size_v<remove_cvref_t<Variant>>)
+      {
+        if(value.index() == Index)
+          return static_cast<result_type>(
+              cu_stl::forward<Visitor>(visitor)(get<Index>(value)));
+        return visit_dispatch<Index + 1>(
+            cu_stl::forward<Visitor>(visitor), value);
+      }
+      else
+      {
+        (void)visitor;
+        fail_out_of_range("cu_stl::visit: valueless variant");
+      }
+    }
+  } // namespace detail
+
+  template<class Visitor, class... Types>
+  __host__ __device__ decltype(auto) visit(
+      Visitor&& visitor, variant<Types...>& value)
+  {
+    return detail::visit_dispatch<0>(
+        cu_stl::forward<Visitor>(visitor), value);
+  }
+
+  template<class Visitor, class... Types>
+  __host__ __device__ decltype(auto) visit(
+      Visitor&& visitor, const variant<Types...>& value)
+  {
+    return detail::visit_dispatch<0>(
+        cu_stl::forward<Visitor>(visitor), value);
+  }
+} // namespace cu_stl

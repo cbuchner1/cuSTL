@@ -623,6 +623,266 @@ namespace cu_stl
         cu_stl::swap(*(first + index), *(first + target));
       }
     }
+
+    template<class ForwardIt>
+    __host__ __device__ ForwardIt serial_shift_left(
+        ForwardIt first, ForwardIt last,
+        typename iterator_traits<ForwardIt>::difference_type count)
+    {
+      using difference_type =
+          typename iterator_traits<ForwardIt>::difference_type;
+      if(count <= 0)
+        return last;
+      auto source = first;
+      for(difference_type index = 0; index < count && source != last; ++index)
+        ++source;
+      if(source == last)
+        return first;
+      auto result = first;
+      for(; source != last; ++source, ++result)
+      {
+        if(result != source)
+          *result = cu_stl::move(*source);
+      }
+      return result;
+    }
+
+    template<class ForwardIt>
+    __host__ __device__ ForwardIt serial_shift_right(
+        ForwardIt first, ForwardIt last,
+        typename iterator_traits<ForwardIt>::difference_type count)
+    {
+      using difference_type =
+          typename iterator_traits<ForwardIt>::difference_type;
+      if(count <= 0)
+        return first;
+      auto new_begin = first;
+      for(difference_type index = 0; index < count && new_begin != last;
+          ++index)
+        ++new_begin;
+      if(new_begin == last)
+        return last;
+      auto middle = first;
+      auto probe = new_begin;
+      while(probe != last)
+      {
+        ++middle;
+        ++probe;
+      }
+      serial_rotate(first, middle, last);
+      return new_begin;
+    }
+
+    template<class ForwardIt1, class ForwardIt2, class BinaryPredicate>
+    __host__ __device__ bool serial_is_permutation(
+        ForwardIt1 first1, ForwardIt1 last1, ForwardIt2 first2,
+        ForwardIt2 last2, BinaryPredicate predicate)
+    {
+      if(cu_stl::distance(first1, last1) != cu_stl::distance(first2, last2))
+        return false;
+      for(auto iterator = first1; iterator != last1; ++iterator)
+      {
+        std::size_t count1 = 0;
+        std::size_t count2 = 0;
+        for(auto other = first1; other != last1; ++other)
+          if(predicate(*iterator, *other))
+            ++count1;
+        for(auto other = first2; other != last2; ++other)
+          if(predicate(*iterator, *other))
+            ++count2;
+        if(count1 != count2)
+          return false;
+      }
+      return true;
+    }
+
+    template<class InputIt1, class InputIt2, class Compare>
+    __host__ __device__ bool serial_lexicographical_compare(
+        InputIt1 first1, InputIt1 last1, InputIt2 first2, InputIt2 last2,
+        Compare compare)
+    {
+      for(; first1 != last1 && first2 != last2; ++first1, ++first2)
+      {
+        if(compare(*first1, *first2))
+          return true;
+        if(compare(*first2, *first1))
+          return false;
+      }
+      return first1 == last1 && first2 != last2;
+    }
+
+    template<class InputIt, class OutputIt1, class OutputIt2,
+             class Predicate>
+    __host__ __device__ cu_stl::pair<OutputIt1, OutputIt2>
+    serial_partition_copy(InputIt first, InputIt last, OutputIt1 true_result,
+                          OutputIt2 false_result, Predicate predicate)
+    {
+      for(; first != last; ++first)
+      {
+        if(predicate(*first))
+        {
+          *true_result = *first;
+          ++true_result;
+        }
+        else
+        {
+          *false_result = *first;
+          ++false_result;
+        }
+      }
+      return cu_stl::pair<OutputIt1, OutputIt2>(true_result, false_result);
+    }
+
+    template<class InputIt, class Predicate>
+    __host__ __device__ bool serial_is_partitioned(
+        InputIt first, InputIt last, Predicate predicate)
+    {
+      bool found_false = false;
+      for(; first != last; ++first)
+      {
+        if(predicate(*first))
+        {
+          if(found_false)
+            return false;
+        }
+        else
+          found_false = true;
+      }
+      return true;
+    }
+
+    template<class ForwardIt1, class ForwardIt2>
+    __host__ __device__ ForwardIt2 serial_swap_ranges(
+        ForwardIt1 first1, ForwardIt1 last1, ForwardIt2 first2)
+    {
+      for(; first1 != last1; ++first1, ++first2)
+        cu_stl::swap(*first1, *first2);
+      return first2;
+    }
+
+    template<class PopulationIt, class SampleIt, class Distance, class URBG>
+    __host__ __device__ SampleIt serial_sample(
+        PopulationIt first, PopulationIt last, SampleIt result,
+        Distance count, URBG& generator)
+    {
+      if(count <= 0)
+        return result;
+      auto population = first;
+      Distance selected = 0;
+      for(; population != last && selected < count;
+          ++population, ++selected)
+        result[selected] = *population;
+      if(selected < count)
+        return result + selected;
+      Distance index = selected;
+      for(; population != last; ++population, ++index)
+      {
+        const std::size_t chosen =
+            serial_uniform_index(generator, static_cast<std::size_t>(index));
+        if(chosen < static_cast<std::size_t>(count))
+          result[static_cast<Distance>(chosen)] = *population;
+      }
+      return result + count;
+    }
+
+    template<class InputIt, class OutputIt, class T>
+    __host__ __device__ OutputIt serial_remove_copy(
+        InputIt first, InputIt last, OutputIt result, const T& value)
+    {
+      for(; first != last; ++first)
+      {
+        if(!(*first == value))
+        {
+          *result = *first;
+          ++result;
+        }
+      }
+      return result;
+    }
+
+    template<class InputIt, class OutputIt, class Predicate>
+    __host__ __device__ OutputIt serial_remove_copy_if(
+        InputIt first, InputIt last, OutputIt result, Predicate predicate)
+    {
+      for(; first != last; ++first)
+      {
+        if(!predicate(*first))
+        {
+          *result = *first;
+          ++result;
+        }
+      }
+      return result;
+    }
+
+    template<class InputIt, class OutputIt, class T>
+    __host__ __device__ OutputIt serial_replace_copy(
+        InputIt first, InputIt last, OutputIt result, const T& old_value,
+        const T& new_value)
+    {
+      for(; first != last; ++first, ++result)
+        *result = (*first == old_value) ? new_value : *first;
+      return result;
+    }
+
+    template<class InputIt, class OutputIt, class Predicate, class T>
+    __host__ __device__ OutputIt serial_replace_copy_if(
+        InputIt first, InputIt last, OutputIt result, Predicate predicate,
+        const T& new_value)
+    {
+      for(; first != last; ++first, ++result)
+        *result = predicate(*first) ? new_value : *first;
+      return result;
+    }
+
+    template<class BidirectionalIt, class OutputIt>
+    __host__ __device__ OutputIt serial_reverse_copy(
+        BidirectionalIt first, BidirectionalIt last, OutputIt result)
+    {
+      while(first != last)
+      {
+        --last;
+        *result = *last;
+        ++result;
+      }
+      return result;
+    }
+
+    template<class RandomIt, class Compare>
+    __host__ __device__ void serial_nth_element(
+        RandomIt first, RandomIt nth, RandomIt last, Compare compare)
+    {
+      if(nth == last)
+        return;
+      while(first + 1 < last)
+      {
+        RandomIt middle = first + (last - first) / 2;
+        if(compare(*middle, *first))
+          cu_stl::swap(*middle, *first);
+        if(compare(*(last - 1), *first))
+          cu_stl::swap(*(last - 1), *first);
+        if(compare(*(last - 1), *middle))
+          cu_stl::swap(*(last - 1), *middle);
+        cu_stl::swap(*middle, *(last - 1));
+        RandomIt pivot = last - 1;
+        RandomIt store = first;
+        for(RandomIt iterator = first; iterator != pivot; ++iterator)
+        {
+          if(compare(*iterator, *pivot))
+          {
+            cu_stl::swap(*iterator, *store);
+            ++store;
+          }
+        }
+        cu_stl::swap(*store, *pivot);
+        if(nth < store)
+          last = store;
+        else if(store < nth)
+          first = store + 1;
+        else
+          return;
+      }
+    }
   } // namespace detail
 
   /** \defgroup cu_stl_algorithms Host algorithms
@@ -1287,8 +1547,7 @@ namespace cu_stl
   __host__ void nth_element(RandomIt first, RandomIt nth, RandomIt last,
                             Compare compare)
   {
-    (void)nth;
-    sort(first, last, compare);
+    detail::serial_nth_element(first, nth, last, compare);
   }
 
   /** \brief Select the nth element. */
@@ -1622,6 +1881,160 @@ namespace cu_stl
   {
     using value_type = typename iterator_traits<ForwardIt>::value_type;
     return search_n(first, last, count, value, equal_to<value_type>());
+  }
+
+  /** \brief Shift elements left in place. */
+  template<class ForwardIt>
+  __host__ ForwardIt shift_left(
+      ForwardIt first, ForwardIt last,
+      typename iterator_traits<ForwardIt>::difference_type count)
+  {
+    return detail::serial_shift_left(first, last, count);
+  }
+
+  /** \brief Shift elements right in place. */
+  template<class ForwardIt>
+  __host__ ForwardIt shift_right(
+      ForwardIt first, ForwardIt last,
+      typename iterator_traits<ForwardIt>::difference_type count)
+  {
+    return detail::serial_shift_right(first, last, count);
+  }
+
+  /** \brief Test whether two ranges are permutations of each other. */
+  template<class ForwardIt1, class ForwardIt2, class BinaryPredicate>
+  __host__ bool is_permutation(ForwardIt1 first1, ForwardIt1 last1,
+                               ForwardIt2 first2, ForwardIt2 last2,
+                               BinaryPredicate predicate)
+  {
+    return detail::serial_is_permutation(first1, last1, first2, last2,
+                                         predicate);
+  }
+
+  /** \brief Test whether two ranges are permutations of each other. */
+  template<class ForwardIt1, class ForwardIt2>
+  __host__ bool is_permutation(ForwardIt1 first1, ForwardIt1 last1,
+                               ForwardIt2 first2, ForwardIt2 last2)
+  {
+    using value_type = typename iterator_traits<ForwardIt1>::value_type;
+    return is_permutation(first1, last1, first2, last2,
+                          equal_to<value_type>());
+  }
+
+  /** \brief Test whether a range is a permutation of a second range. */
+  template<class ForwardIt1, class ForwardIt2, class BinaryPredicate>
+  __host__ bool is_permutation(ForwardIt1 first1, ForwardIt1 last1,
+                               ForwardIt2 first2, BinaryPredicate predicate)
+  {
+    auto last2 = first2;
+    cu_stl::advance(last2, cu_stl::distance(first1, last1));
+    return is_permutation(first1, last1, first2, last2, predicate);
+  }
+
+  /** \brief Test whether a range is a permutation of a second range. */
+  template<class ForwardIt1, class ForwardIt2>
+  __host__ bool is_permutation(ForwardIt1 first1, ForwardIt1 last1,
+                               ForwardIt2 first2)
+  {
+    using value_type = typename iterator_traits<ForwardIt1>::value_type;
+    return is_permutation(first1, last1, first2, equal_to<value_type>());
+  }
+
+  /** \brief Lexicographical comparison of two ranges. */
+  template<class InputIt1, class InputIt2, class Compare>
+  __host__ bool lexicographical_compare(InputIt1 first1, InputIt1 last1,
+                                        InputIt2 first2, InputIt2 last2,
+                                        Compare compare)
+  {
+    return detail::serial_lexicographical_compare(first1, last1, first2, last2,
+                                                  compare);
+  }
+
+  /** \brief Lexicographical comparison of two ranges. */
+  template<class InputIt1, class InputIt2>
+  __host__ bool lexicographical_compare(InputIt1 first1, InputIt1 last1,
+                                        InputIt2 first2, InputIt2 last2)
+  {
+    using value_type = typename iterator_traits<InputIt1>::value_type;
+    return lexicographical_compare(first1, last1, first2, last2,
+                                   less<value_type>());
+  }
+
+  /** \brief Copy a range into two output ranges by predicate. */
+  template<class InputIt, class OutputIt1, class OutputIt2, class Predicate>
+  __host__ cu_stl::pair<OutputIt1, OutputIt2> partition_copy(
+      InputIt first, InputIt last, OutputIt1 true_result,
+      OutputIt2 false_result, Predicate predicate)
+  {
+    return detail::serial_partition_copy(first, last, true_result, false_result,
+                                         predicate);
+  }
+
+  /** \brief Test whether a range is partitioned by a predicate. */
+  template<class InputIt, class Predicate>
+  __host__ bool is_partitioned(InputIt first, InputIt last,
+                               Predicate predicate)
+  {
+    return detail::serial_is_partitioned(first, last, predicate);
+  }
+
+  /** \brief Swap two ranges element by element. */
+  template<class ForwardIt1, class ForwardIt2>
+  __host__ ForwardIt2 swap_ranges(ForwardIt1 first1, ForwardIt1 last1,
+                                  ForwardIt2 first2)
+  {
+    return detail::serial_swap_ranges(first1, last1, first2);
+  }
+
+  /** \brief Sample elements from a range. */
+  template<class PopulationIt, class SampleIt, class Distance, class URBG>
+  __host__ SampleIt sample(PopulationIt first, PopulationIt last,
+                           SampleIt result, Distance count, URBG&& generator)
+  {
+    return detail::serial_sample(first, last, result, count, generator);
+  }
+
+  /** \brief Copy a range without elements equal to a value. */
+  template<class InputIt, class OutputIt, class T>
+  __host__ OutputIt remove_copy(InputIt first, InputIt last, OutputIt result,
+                                const T& value)
+  {
+    return detail::serial_remove_copy(first, last, result, value);
+  }
+
+  /** \brief Copy a range without elements matching a predicate. */
+  template<class InputIt, class OutputIt, class Predicate>
+  __host__ OutputIt remove_copy_if(InputIt first, InputIt last,
+                                   OutputIt result, Predicate predicate)
+  {
+    return detail::serial_remove_copy_if(first, last, result, predicate);
+  }
+
+  /** \brief Copy a range while replacing selected values. */
+  template<class InputIt, class OutputIt, class T>
+  __host__ OutputIt replace_copy(InputIt first, InputIt last, OutputIt result,
+                                 const T& old_value, const T& new_value)
+  {
+    return detail::serial_replace_copy(first, last, result, old_value,
+                                       new_value);
+  }
+
+  /** \brief Copy a range while replacing elements matching a predicate. */
+  template<class InputIt, class OutputIt, class Predicate, class T>
+  __host__ OutputIt replace_copy_if(InputIt first, InputIt last,
+                                    OutputIt result, Predicate predicate,
+                                    const T& new_value)
+  {
+    return detail::serial_replace_copy_if(first, last, result, predicate,
+                                          new_value);
+  }
+
+  /** \brief Copy a range in reverse order. */
+  template<class BidirectionalIt, class OutputIt>
+  __host__ OutputIt reverse_copy(BidirectionalIt first, BidirectionalIt last,
+                                 OutputIt result)
+  {
+    return detail::serial_reverse_copy(first, last, result);
   }
 
   /** @} */
@@ -3114,8 +3527,8 @@ namespace cu_stl
                               execution::device_single_thread>::value,
                     "cu_stl::nth_element requires device_single_thread: "
                     "this overload is serial");
-    (void)nth;
-    sort(policy, first, last, compare);
+    (void)policy;
+    detail::serial_nth_element(first, nth, last, compare);
   }
 
   /** \brief Serial nth_element on one device thread. */
@@ -3453,6 +3866,510 @@ namespace cu_stl
                     "this overload is serial");
     using value_type = typename iterator_traits<BidirectionalIt>::value_type;
     return detail::serial_prev_permutation(first, last, less<value_type>());
+  }
+
+  /** \brief Serial shift_left on one device thread. */
+  template<class Policy, class ForwardIt,
+           typename std::enable_if<
+               detail::is_device_policy<remove_cvref_t<Policy>>::value,
+               int>::type = 0>
+  __device__ ForwardIt shift_left(
+      const Policy&, ForwardIt first, ForwardIt last,
+      typename iterator_traits<ForwardIt>::difference_type count)
+  {
+    static_assert(is_same<remove_cvref_t<Policy>,
+                          execution::device_single_thread>::value,
+                  "cu_stl::shift_left requires device_single_thread: "
+                  "this overload is serial");
+    return detail::serial_shift_left(first, last, count);
+  }
+
+  /** \brief Serial shift_right on one device thread. */
+  template<class Policy, class ForwardIt,
+           typename std::enable_if<
+               detail::is_device_policy<remove_cvref_t<Policy>>::value,
+               int>::type = 0>
+  __device__ ForwardIt shift_right(
+      const Policy&, ForwardIt first, ForwardIt last,
+      typename iterator_traits<ForwardIt>::difference_type count)
+  {
+    static_assert(is_same<remove_cvref_t<Policy>,
+                          execution::device_single_thread>::value,
+                  "cu_stl::shift_right requires device_single_thread: "
+                  "this overload is serial");
+    return detail::serial_shift_right(first, last, count);
+  }
+
+  /** \brief Serial is_permutation on one device thread. */
+  template<class Policy, class ForwardIt1, class ForwardIt2,
+           class BinaryPredicate,
+           typename std::enable_if<
+               detail::is_device_policy<remove_cvref_t<Policy>>::value,
+               int>::type = 0>
+  __device__ bool is_permutation(
+      const Policy&, ForwardIt1 first1, ForwardIt1 last1, ForwardIt2 first2,
+      ForwardIt2 last2, BinaryPredicate predicate)
+  {
+    static_assert(is_same<remove_cvref_t<Policy>,
+                          execution::device_single_thread>::value,
+                  "cu_stl::is_permutation requires device_single_thread: "
+                  "this overload is serial");
+    return detail::serial_is_permutation(first1, last1, first2, last2,
+                                         predicate);
+  }
+
+  /** \brief Serial is_permutation on one device thread. */
+  template<class Policy, class ForwardIt1, class ForwardIt2,
+           typename std::enable_if<
+               detail::is_device_policy<remove_cvref_t<Policy>>::value,
+               int>::type = 0>
+  __device__ bool is_permutation(const Policy&, ForwardIt1 first1,
+                                 ForwardIt1 last1, ForwardIt2 first2,
+                                 ForwardIt2 last2)
+  {
+    static_assert(is_same<remove_cvref_t<Policy>,
+                          execution::device_single_thread>::value,
+                  "cu_stl::is_permutation requires device_single_thread: "
+                  "this overload is serial");
+    using value_type = typename iterator_traits<ForwardIt1>::value_type;
+    return detail::serial_is_permutation(first1, last1, first2, last2,
+                                         equal_to<value_type>());
+  }
+
+  /** \brief Serial is_permutation on one device thread. */
+  template<class Policy, class ForwardIt1, class ForwardIt2,
+           class BinaryPredicate,
+           typename std::enable_if<
+               detail::is_device_policy<remove_cvref_t<Policy>>::value,
+               int>::type = 0>
+  __device__ bool is_permutation(
+      const Policy&, ForwardIt1 first1, ForwardIt1 last1, ForwardIt2 first2,
+      BinaryPredicate predicate)
+  {
+    static_assert(is_same<remove_cvref_t<Policy>,
+                          execution::device_single_thread>::value,
+                  "cu_stl::is_permutation requires device_single_thread: "
+                  "this overload is serial");
+    auto last2 = first2;
+    cu_stl::advance(last2, cu_stl::distance(first1, last1));
+    return detail::serial_is_permutation(first1, last1, first2, last2,
+                                         predicate);
+  }
+
+  /** \brief Serial is_permutation on one device thread. */
+  template<class Policy, class ForwardIt1, class ForwardIt2,
+           typename std::enable_if<
+               detail::is_device_policy<remove_cvref_t<Policy>>::value,
+               int>::type = 0>
+  __device__ bool is_permutation(const Policy&, ForwardIt1 first1,
+                                 ForwardIt1 last1, ForwardIt2 first2)
+  {
+    static_assert(is_same<remove_cvref_t<Policy>,
+                          execution::device_single_thread>::value,
+                  "cu_stl::is_permutation requires device_single_thread: "
+                  "this overload is serial");
+    using value_type = typename iterator_traits<ForwardIt1>::value_type;
+    auto last2 = first2;
+    cu_stl::advance(last2, cu_stl::distance(first1, last1));
+    return detail::serial_is_permutation(first1, last1, first2, last2,
+                                         equal_to<value_type>());
+  }
+
+  /** \brief Serial lexicographical_compare on one device thread. */
+  template<class Policy, class InputIt1, class InputIt2, class Compare,
+           typename std::enable_if<
+               detail::is_device_policy<remove_cvref_t<Policy>>::value,
+               int>::type = 0>
+  __device__ bool lexicographical_compare(
+      const Policy&, InputIt1 first1, InputIt1 last1, InputIt2 first2,
+      InputIt2 last2, Compare compare)
+  {
+    static_assert(
+        is_same<remove_cvref_t<Policy>,
+                execution::device_single_thread>::value,
+        "cu_stl::lexicographical_compare requires device_single_thread: "
+        "this overload is serial");
+    return detail::serial_lexicographical_compare(first1, last1, first2,
+                                                  last2, compare);
+  }
+
+  /** \brief Serial lexicographical_compare on one device thread. */
+  template<class Policy, class InputIt1, class InputIt2,
+           typename std::enable_if<
+               detail::is_device_policy<remove_cvref_t<Policy>>::value,
+               int>::type = 0>
+  __device__ bool lexicographical_compare(const Policy&, InputIt1 first1,
+                                          InputIt1 last1, InputIt2 first2,
+                                          InputIt2 last2)
+  {
+    static_assert(
+        is_same<remove_cvref_t<Policy>,
+                execution::device_single_thread>::value,
+        "cu_stl::lexicographical_compare requires device_single_thread: "
+        "this overload is serial");
+    using value_type = typename iterator_traits<InputIt1>::value_type;
+    return detail::serial_lexicographical_compare(first1, last1, first2,
+                                                  last2, less<value_type>());
+  }
+
+  /** \brief Partition a range into two output ranges across the group. */
+  template<class Policy, class InputIt, class OutputIt1, class OutputIt2,
+           class Predicate,
+           typename std::enable_if<
+               detail::is_compaction_policy<remove_cvref_t<Policy>>::value,
+               int>::type = 0>
+  __device__ cu_stl::pair<OutputIt1, OutputIt2> partition_copy(
+      const Policy& policy, InputIt first, InputIt last,
+      OutputIt1 true_result, OutputIt2 false_result, Predicate predicate)
+  {
+    using policy_type = remove_cvref_t<Policy>;
+    detail::device_policy_sync(policy);
+    if constexpr(is_same<policy_type,
+                         execution::device_single_thread>::value)
+    {
+      return detail::serial_partition_copy(first, last, true_result,
+                                           false_result, predicate);
+    }
+    else
+    {
+      static_assert(detail::is_forward_iterator<InputIt>::value,
+                    "device partition_copy requires forward input iterators");
+      static_assert(detail::is_forward_iterator<OutputIt1>::value &&
+                        detail::is_forward_iterator<OutputIt2>::value,
+                    "device partition_copy requires forward output "
+                    "iterators");
+      const std::size_t group_size = detail::device_policy_size(policy);
+      auto range = detail::device_partition_range(policy, first, last);
+      std::size_t local_true = 0;
+      std::size_t local_false = 0;
+      for(auto iterator = range.first; iterator != range.second; ++iterator)
+      {
+        if(predicate(*iterator))
+          ++local_true;
+        else
+          ++local_false;
+      }
+      const auto true_prefix =
+          detail::device_exclusive_prefix(policy, group_size, local_true);
+      const auto false_prefix =
+          detail::device_exclusive_prefix(policy, group_size, local_false);
+      auto true_output =
+          detail::device_iterator_advance(true_result, true_prefix.first);
+      auto false_output =
+          detail::device_iterator_advance(false_result, false_prefix.first);
+      for(auto iterator = range.first; iterator != range.second; ++iterator)
+      {
+        if(predicate(*iterator))
+        {
+          *true_output = *iterator;
+          ++true_output;
+        }
+        else
+        {
+          *false_output = *iterator;
+          ++false_output;
+        }
+      }
+      detail::device_policy_sync(policy);
+      return cu_stl::make_pair(
+          detail::device_iterator_advance(true_result, true_prefix.second),
+          detail::device_iterator_advance(false_result, false_prefix.second));
+    }
+  }
+
+  /** \brief Test whether a range is partitioned by a predicate. */
+  template<class Policy, class InputIt, class Predicate,
+           typename std::enable_if<
+               detail::is_device_policy<remove_cvref_t<Policy>>::value,
+               int>::type = 0>
+  __device__ bool is_partitioned(const Policy& policy, InputIt first,
+                                 InputIt last, Predicate predicate)
+  {
+    using policy_type = remove_cvref_t<Policy>;
+    detail::device_policy_sync(policy);
+    if constexpr(is_same<policy_type,
+                         execution::device_single_thread>::value)
+    {
+      return detail::serial_is_partitioned(first, last, predicate);
+    }
+    else
+    {
+      static_assert(detail::is_forward_iterator<InputIt>::value,
+                    "device is_partitioned requires forward input iterators");
+      auto range = detail::device_partition_range(policy, first, last);
+      const std::size_t count = detail::device_iterator_distance(first, last);
+      const std::size_t offset =
+          detail::device_iterator_offset(first, range.first);
+      std::size_t local_first_false = count;
+      std::size_t local_reverse_last_true = count;
+      std::size_t index = offset;
+      for(auto iterator = range.first; iterator != range.second;
+          ++iterator, ++index)
+      {
+        const bool matches = predicate(*iterator);
+        if(!matches && local_first_false == count)
+          local_first_false = index;
+        if(matches)
+          local_reverse_last_true = count - 1 - index;
+      }
+      const std::size_t first_false = detail::device_reduce(
+          policy, local_first_false, detail::device_min_size());
+      detail::device_policy_sync(policy);
+      const std::size_t reverse_last_true = detail::device_reduce(
+          policy, local_reverse_last_true, detail::device_min_size());
+      detail::device_policy_sync(policy);
+      if(reverse_last_true == count)
+        return true;
+      const std::size_t last_true = count - 1 - reverse_last_true;
+      return first_false >= last_true;
+    }
+  }
+
+  /** \brief Swap two ranges element by element across the group. */
+  template<class Policy, class ForwardIt1, class ForwardIt2,
+           typename std::enable_if<
+               detail::is_device_policy<remove_cvref_t<Policy>>::value,
+               int>::type = 0>
+  __device__ ForwardIt2 swap_ranges(const Policy& policy, ForwardIt1 first1,
+                                    ForwardIt1 last1, ForwardIt2 first2)
+  {
+    using policy_type = remove_cvref_t<Policy>;
+    detail::device_policy_sync(policy);
+    if constexpr(is_same<policy_type,
+                         execution::device_single_thread>::value)
+    {
+      return detail::serial_swap_ranges(first1, last1, first2);
+    }
+    else
+    {
+      static_assert(detail::is_forward_iterator<ForwardIt1>::value &&
+                        detail::is_forward_iterator<ForwardIt2>::value,
+                    "device swap_ranges requires forward iterators");
+      auto range = detail::device_partition_range(policy, first1, last1);
+      const std::size_t offset =
+          detail::device_iterator_offset(first1, range.first);
+      auto second = detail::device_iterator_advance(first2, offset);
+      for(auto iterator = range.first; iterator != range.second;
+          ++iterator, ++second)
+        cu_stl::swap(*iterator, *second);
+      detail::device_policy_sync(policy);
+      return detail::device_iterator_advance(
+          first2, detail::device_iterator_distance(first1, last1));
+    }
+  }
+
+  /** \brief Serial sample on one device thread. */
+  template<class Policy, class PopulationIt, class SampleIt, class Distance,
+           class URBG,
+           typename std::enable_if<
+               detail::is_device_policy<remove_cvref_t<Policy>>::value,
+               int>::type = 0>
+  __device__ SampleIt sample(const Policy&, PopulationIt first,
+                             PopulationIt last, SampleIt result, Distance count,
+                             URBG&& generator)
+  {
+    static_assert(is_same<remove_cvref_t<Policy>,
+                          execution::device_single_thread>::value,
+                  "cu_stl::sample requires device_single_thread: "
+                  "this overload is serial");
+    return detail::serial_sample(first, last, result, count, generator);
+  }
+
+  /** \brief Copy without elements matching a predicate across the group. */
+  template<class Policy, class InputIt, class OutputIt, class Predicate,
+           typename std::enable_if<
+               detail::is_compaction_policy<remove_cvref_t<Policy>>::value,
+               int>::type = 0>
+  __device__ OutputIt remove_copy_if(const Policy& policy, InputIt first,
+                                     InputIt last, OutputIt result,
+                                     Predicate predicate)
+  {
+    using policy_type = remove_cvref_t<Policy>;
+    detail::device_policy_sync(policy);
+    if constexpr(is_same<policy_type,
+                         execution::device_single_thread>::value)
+    {
+      return detail::serial_remove_copy_if(first, last, result, predicate);
+    }
+    else
+    {
+      static_assert(detail::is_forward_iterator<InputIt>::value,
+                    "device remove_copy_if requires forward input iterators");
+      static_assert(detail::is_forward_iterator<OutputIt>::value,
+                    "device remove_copy_if requires a forward output "
+                    "iterator");
+      const std::size_t group_size = detail::device_policy_size(policy);
+      auto range = detail::device_partition_range(policy, first, last);
+      std::size_t local = 0;
+      for(auto iterator = range.first; iterator != range.second; ++iterator)
+      {
+        if(!predicate(*iterator))
+          ++local;
+      }
+      const auto prefix =
+          detail::device_exclusive_prefix(policy, group_size, local);
+      auto output =
+          detail::device_iterator_advance(result, prefix.first);
+      for(auto iterator = range.first; iterator != range.second; ++iterator)
+      {
+        if(!predicate(*iterator))
+        {
+          *output = *iterator;
+          ++output;
+        }
+      }
+      detail::device_policy_sync(policy);
+      return detail::device_iterator_advance(result, prefix.second);
+    }
+  }
+
+  /** \brief Copy without elements equal to a value across the group. */
+  template<class Policy, class InputIt, class OutputIt, class T,
+           typename std::enable_if<
+               detail::is_compaction_policy<remove_cvref_t<Policy>>::value,
+               int>::type = 0>
+  __device__ OutputIt remove_copy(const Policy& policy, InputIt first,
+                                  InputIt last, OutputIt result,
+                                  const T& value)
+  {
+    using policy_type = remove_cvref_t<Policy>;
+    if constexpr(is_same<policy_type,
+                         execution::device_single_thread>::value)
+    {
+      return detail::serial_remove_copy(first, last, result, value);
+    }
+    else
+    {
+      return remove_copy_if(policy, first, last, result,
+                            detail::device_equal_to_value<T>{value});
+    }
+  }
+
+  /** \brief Copy while replacing selected values across the group. */
+  template<class Policy, class InputIt, class OutputIt, class T,
+           typename std::enable_if<
+               detail::is_device_policy<remove_cvref_t<Policy>>::value,
+               int>::type = 0>
+  __device__ OutputIt replace_copy(const Policy& policy, InputIt first,
+                                   InputIt last, OutputIt result,
+                                   const T& old_value, const T& new_value)
+  {
+    using policy_type = remove_cvref_t<Policy>;
+    detail::device_policy_sync(policy);
+    if constexpr(is_same<policy_type,
+                         execution::device_single_thread>::value)
+    {
+      return detail::serial_replace_copy(first, last, result, old_value,
+                                         new_value);
+    }
+    else
+    {
+      static_assert(detail::is_forward_iterator<InputIt>::value,
+                    "device replace_copy requires forward input iterators");
+      static_assert(detail::is_forward_iterator<OutputIt>::value,
+                    "device replace_copy requires a forward output iterator");
+      auto range = detail::device_partition_range(policy, first, last);
+      const std::size_t offset =
+          detail::device_iterator_offset(first, range.first);
+      auto output = detail::device_iterator_advance(result, offset);
+      for(auto iterator = range.first; iterator != range.second;
+          ++iterator, ++output)
+        *output = (*iterator == old_value) ? new_value : *iterator;
+      detail::device_policy_sync(policy);
+      return detail::device_iterator_advance(
+          result, detail::device_iterator_distance(first, last));
+    }
+  }
+
+  /** \brief Copy while replacing selected elements across the group. */
+  template<class Policy, class InputIt, class OutputIt, class Predicate,
+           class T,
+           typename std::enable_if<
+               detail::is_device_policy<remove_cvref_t<Policy>>::value,
+               int>::type = 0>
+  __device__ OutputIt replace_copy_if(const Policy& policy, InputIt first,
+                                      InputIt last, OutputIt result,
+                                      Predicate predicate,
+                                      const T& new_value)
+  {
+    using policy_type = remove_cvref_t<Policy>;
+    detail::device_policy_sync(policy);
+    if constexpr(is_same<policy_type,
+                         execution::device_single_thread>::value)
+    {
+      return detail::serial_replace_copy_if(first, last, result, predicate,
+                                            new_value);
+    }
+    else
+    {
+      static_assert(detail::is_forward_iterator<InputIt>::value,
+                    "device replace_copy_if requires forward input "
+                    "iterators");
+      static_assert(detail::is_forward_iterator<OutputIt>::value,
+                    "device replace_copy_if requires a forward output "
+                    "iterator");
+      auto range = detail::device_partition_range(policy, first, last);
+      const std::size_t offset =
+          detail::device_iterator_offset(first, range.first);
+      auto output = detail::device_iterator_advance(result, offset);
+      for(auto iterator = range.first; iterator != range.second;
+          ++iterator, ++output)
+        *output = predicate(*iterator) ? new_value : *iterator;
+      detail::device_policy_sync(policy);
+      return detail::device_iterator_advance(
+          result, detail::device_iterator_distance(first, last));
+    }
+  }
+
+  /** \brief Copy a range in reverse order across the group. */
+  template<class Policy, class BidirectionalIt, class OutputIt,
+           typename std::enable_if<
+               detail::is_device_policy<remove_cvref_t<Policy>>::value,
+               int>::type = 0>
+  __device__ OutputIt reverse_copy(const Policy& policy,
+                                   BidirectionalIt first,
+                                   BidirectionalIt last, OutputIt result)
+  {
+    using policy_type = remove_cvref_t<Policy>;
+    detail::device_policy_sync(policy);
+    if constexpr(is_same<policy_type,
+                         execution::device_single_thread>::value)
+    {
+      return detail::serial_reverse_copy(first, last, result);
+    }
+    else
+    {
+      static_assert(detail::is_bidirectional_iterator<BidirectionalIt>::value,
+                    "device reverse_copy requires bidirectional input "
+                    "iterators");
+      static_assert(detail::is_forward_iterator<OutputIt>::value,
+                    "device reverse_copy requires a forward output iterator");
+      const std::size_t count = detail::device_iterator_distance(first, last);
+      const std::size_t group_size = detail::device_policy_size(policy);
+      const std::size_t rank = detail::device_policy_rank(policy);
+      const std::size_t chunk =
+          group_size == 0 ? 0 : (count + group_size - 1) / group_size;
+      std::size_t begin = rank * chunk;
+      if(begin > count)
+        begin = count;
+      std::size_t end = begin + chunk;
+      if(end > count)
+        end = count;
+      if(begin < end)
+      {
+        auto output = detail::device_iterator_advance(result, begin);
+        auto input = detail::device_iterator_retreat(last, begin + 1);
+        for(std::size_t index = begin; index < end; ++index)
+        {
+          *output = *input;
+          ++output;
+          if(index + 1 != end)
+            --input;
+        }
+      }
+      detail::device_policy_sync(policy);
+      return detail::device_iterator_advance(result, count);
+    }
   }
 
   /** @} */

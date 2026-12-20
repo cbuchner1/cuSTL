@@ -4,7 +4,7 @@
 
 cmake_minimum_required(VERSION 3.20)
 
-project(cuSTL VERSION 0.3.0 LANGUAGES CXX CUDA)
+project(cuSTL VERSION 0.4.0 LANGUAGES CXX CUDA)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -16,13 +16,13 @@ endif()
 find_package(CUDAToolkit REQUIRED)
 
 # CUDAManagedHeap installs its package under the name cu_managed. The package
-# version is 0.6.3; cuSTL intentionally requires that exact release because the
+# version is 0.6.4; cuSTL intentionally requires that exact release because the
 # managed object and system-atomic behavior is part of its correctness model.
-find_package(cu_managed 0.6.3 EXACT CONFIG QUIET)
+find_package(cu_managed 0.6.4 EXACT CONFIG QUIET)
 if(NOT cu_managed_FOUND)
   message(FATAL_ERROR
-    "CUDAManagedHeap 0.6.3 (CMake package 'cu_managed') was not found.\n"
-    "Build and install CUDAManagedHeap 0.6.3, then configure cuSTL with "
+    "CUDAManagedHeap 0.6.4 (CMake package 'cu_managed') was not found.\n"
+    "Build and install CUDAManagedHeap 0.6.4, then configure cuSTL with "
     "CMAKE_PREFIX_PATH pointing at that install prefix, for example:\n"
     "  cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/cu_managed/install\n"
     "If CUDAManagedHeap is a source checkout, its install target places the "

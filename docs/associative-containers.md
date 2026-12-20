@@ -138,6 +138,12 @@ The unordered containers expose `hash_function()` and `key_eq()`. The wrapper
 constructors accept explicit hash and equality instances, including the
 `(bucket_count, hash, equal)` and `(hash, equal)` forms.
 
+Bucket-local iteration is available through `local_iterator` and
+`const_local_iterator`. The containers provide `bucket(key)`, `bucket_size(n)`,
+`bucket_count()`, `max_bucket_count()`, and `begin`/`end`/`cbegin`/`cend`
+overloads that take a bucket index. A local iterator traverses only the bucket
+it was created for; it does not advance to later buckets.
+
 ## Modern insertion and node handles
 
 The ordered and unordered containers support modern C++17-style insertion and
@@ -154,15 +160,20 @@ node management:
 Node handles are device-callable. An extracted node keeps its allocated node
 storage, so moving it into another compatible container does not allocate a
 replacement. `merge` transfers nodes whose keys are absent from a unique
-destination; for multi containers all nodes are transferred. Cross-type
-ordered merge is available for `map`/`multimap` and `set`/`multiset`; unordered
-merge is supported for the same container type.
+destination; for multi containers all nodes are transferred. Cross-type merge
+is available for `map`/`multimap`, `set`/`multiset`,
+`unordered_map`/`unordered_multimap`, and `unordered_set`/`unordered_multiset`,
+including containers with different hash and equality policies. Extracted
+unordered node handles can be inserted into another unordered container with a
+different hash or equality policy.
 
 Map node handles (`map`, `multimap`, `unordered_map`, and
-`unordered_multimap`) expose `key()` as `const key_type&`. The underlying nodes
-store `pair<const Key, T>`, so this subset does not provide the standard's
-mutable-key node-handle accessor. `mapped()` provides mutable mapped-value
-access, and set/multiset node handles expose mutable `value()` access.
+`unordered_multimap`) expose a mutable `key()` accessor and a mutable
+`mapped()` accessor. The key may be changed while the node is detached from its
+container; insertion into a container later uses the modified key. If a unique
+container already contains the modified key, insertion fails and returns the
+node in the result. Set and multiset node handles expose mutable `value()`
+access.
 
 ## See also
 

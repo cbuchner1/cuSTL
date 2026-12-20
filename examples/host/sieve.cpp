@@ -30,10 +30,8 @@ int main()
 
   cu_stl::vector<int> primes(limit - 1);
   cu_stl::iota(primes.begin(), primes.end(), 2);
-  auto primes_end = cu_stl::remove_if(
-      primes.begin(), primes.end(),
-      [&composite](int value) { return composite[value]; });
-  primes.resize(primes_end - primes.begin());
+  cu_stl::erase_if(
+      primes, [&composite](int value) { return composite[value]; });
 
   std::printf("primes up to %d (%d):", limit,
               static_cast<int>(primes.size()));

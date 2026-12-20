@@ -7,8 +7,11 @@
 // container implementation itself is the same code exercised on the device.
 
 #include <cu_stl/array>
+#include <cu_stl/charconv>
+#include <cu_stl/variant>
 #include <cu_stl/deque>
 #include <cu_stl/functional>
+#include <cu_stl/iterator>
 #include <cu_stl/list>
 #include <cu_stl/map>
 #include <cu_stl/optional>
@@ -16,13 +19,16 @@
 #include <cu_stl/queue>
 #include <cu_stl/ranges>
 #include <cu_stl/set>
+#include <cu_stl/string>
 #include <cu_stl/span>
 #include <cu_stl/stack>
 #include <cu_stl/vector>
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace
@@ -605,8 +611,291 @@ TEST(HostTypes, RangesAndViews)
     transformed_total += value;
   EXPECT_EQ(transformed_total, 20);
 
+  static_assert(cu_stl::ranges::range<int[4]>);
+  static_assert(cu_stl::ranges::sized_range<int[4]>);
+  static_assert(cu_stl::ranges::common_range<int[4]>);
+  static_assert(cu_stl::ranges::input_range<int[4]>);
+  static_assert(cu_stl::ranges::forward_range<int[4]>);
+  static_assert(cu_stl::ranges::bidirectional_range<int[4]>);
+  static_assert(cu_stl::ranges::random_access_range<int[4]>);
+  static_assert(cu_stl::ranges::contiguous_range<int[4]>);
+  static_assert(!cu_stl::ranges::view<int[4]>);
+  static_assert(cu_stl::ranges::borrowed_range<int(&)[4]>);
+  static_assert(cu_stl::ranges::viewable_range<int(&)[4]>);
+  static_assert(cu_stl::ranges::view<decltype(all)>);
+  static_assert(cu_stl::ranges::sized_range<decltype(all)>);
+  static_assert(cu_stl::ranges::common_range<decltype(all)>);
+  static_assert(cu_stl::ranges::contiguous_range<decltype(all)>);
+  static_assert(cu_stl::ranges::borrowed_range<decltype(all)>);
+  static_assert(cu_stl::ranges::viewable_range<decltype(all)>);
+  static_assert(cu_stl::ranges::view<decltype(transformed)>);
+  static_assert(cu_stl::ranges::common_range<decltype(transformed)>);
+  static_assert(!cu_stl::ranges::sized_range<decltype(transformed)>);
+  static_assert(cu_stl::is_same<
+                cu_stl::ranges::range_value_t<decltype(all)>, int>::value);
+  static_assert(cu_stl::is_same<
+                cu_stl::ranges::range_reference_t<decltype(all)>, int&>::value);
+  static_assert(cu_stl::is_same<
+                cu_stl::ranges::range_difference_t<decltype(all)>,
+                std::ptrdiff_t>::value);
+  static_assert(cu_stl::is_same<
+                cu_stl::ranges::range_size_t<decltype(all)>,
+                std::size_t>::value);
+  static_assert(!cu_stl::ranges::view<cu_stl::vector<int>>);
+  static_assert(cu_stl::ranges::input_range<cu_stl::vector<int>>);
+  static_assert(cu_stl::ranges::random_access_range<cu_stl::vector<int>>);
+  static_assert(cu_stl::ranges::contiguous_range<cu_stl::vector<int>>);
+  static_assert(cu_stl::ranges::common_range<cu_stl::vector<int>>);
+  static_assert(cu_stl::ranges::output_range<cu_stl::vector<int>, int>);
+  static_assert(cu_stl::ranges::sentinel_for<int*, int*>);
+  static_assert(cu_stl::ranges::sized_sentinel_for<int*, int*>);
+  static_assert(cu_stl::ranges::input_or_output_iterator<int*>);
+  static_assert(cu_stl::ranges::view<decltype(
+                cu_stl::ranges::views::iota(1, 5))>);
+  static_assert(cu_stl::ranges::borrowed_range<decltype(
+                cu_stl::ranges::views::iota(1, 5))>);
+
   int iota_total = 0;
   for(const int value : cu_stl::ranges::views::iota(1, 5))
     iota_total += value;
   EXPECT_EQ(iota_total, 10);
+
+  int transformed_range_total = 0;
+  for(const int value : cu_stl::ranges::views::transform(
+          values, [](int value) { return value * 2; }))
+    transformed_range_total += value;
+  EXPECT_EQ(transformed_range_total, 20);
+
+  auto is_even = [](int value) { return value % 2 == 0; };
+  int filtered_total = 0;
+  for(const int value : cu_stl::ranges::views::filter(values, is_even))
+    filtered_total += value;
+  EXPECT_EQ(filtered_total, 6);
+
+  int filtered_view_total = 0;
+  for(const int value :
+      cu_stl::ranges::views::filter(all, is_even))
+    filtered_view_total += value;
+  EXPECT_EQ(filtered_view_total, 6);
+
+  int taken_total = 0;
+  for(const int value : cu_stl::ranges::views::take(values, 2))
+    taken_total += value;
+  EXPECT_EQ(taken_total, 3);
+
+  int dropped_total = 0;
+  for(const int value : cu_stl::ranges::views::drop(values, 1))
+    dropped_total += value;
+  EXPECT_EQ(dropped_total, 9);
+
+  auto reversed = cu_stl::ranges::views::reverse(values);
+  int reversed_total = 0;
+  for(const int value : reversed)
+    reversed_total += value;
+  EXPECT_EQ(reversed_total, 10);
+  EXPECT_EQ(*reversed.begin(), 4);
+
+  int chained_total = 0;
+  for(const int value : cu_stl::ranges::views::take(
+          cu_stl::ranges::views::filter(values, is_even), 1))
+    chained_total += value;
+  EXPECT_EQ(chained_total, 2);
+
+  int reverse_drop_total = 0;
+  for(const int value : cu_stl::ranges::views::reverse(
+          cu_stl::ranges::views::drop(values, 1)))
+    reverse_drop_total += value;
+  EXPECT_EQ(reverse_drop_total, 9);
+
+  auto negative_take = cu_stl::ranges::views::take(values, -1);
+  EXPECT_EQ(cu_stl::ranges::distance(
+                negative_take.begin(), negative_take.end()), 0);
+
+  int negative_drop_total = 0;
+  for(const int value : cu_stl::ranges::views::drop(values, -1))
+    negative_drop_total += value;
+  EXPECT_EQ(negative_drop_total, 10);
+
+  int all_taken_total = 0;
+  for(const int value : cu_stl::ranges::views::take(values, 10))
+    all_taken_total += value;
+  EXPECT_EQ(all_taken_total, 10);
+
+  const int const_values[4] = {1, 2, 3, 4};
+  int const_filtered_total = 0;
+  for(const int value :
+      cu_stl::ranges::views::filter(const_values, is_even))
+    const_filtered_total += value;
+  EXPECT_EQ(const_filtered_total, 6);
+}
+
+
+TEST(HostTypes, Variant)
+{
+  cu_stl::variant<int, double, cu_stl::monostate> value;
+  EXPECT_EQ(value.index(), 0U);
+  EXPECT_TRUE(cu_stl::holds_alternative<int>(value));
+  EXPECT_EQ(cu_stl::get<int>(value), 0);
+  value = 7;
+  EXPECT_EQ(cu_stl::get<int>(value), 7);
+  value = 2.5;
+  EXPECT_EQ(value.index(), 1U);
+  EXPECT_TRUE(cu_stl::holds_alternative<double>(value));
+  EXPECT_EQ(cu_stl::get<double>(value), 2.5);
+  EXPECT_EQ(cu_stl::get_if<int>(&value), nullptr);
+  ASSERT_NE(cu_stl::get_if<double>(&value), nullptr);
+  EXPECT_EQ(*cu_stl::get_if<double>(&value), 2.5);
+
+  cu_stl::variant<int, double> other(cu_stl::in_place_index<1>, 3.5);
+  EXPECT_EQ(other.index(), 1U);
+  EXPECT_EQ(cu_stl::get<1>(other), 3.5);
+  other.emplace<0>(9);
+  EXPECT_EQ(cu_stl::get<0>(other), 9);
+  other.emplace<double>(4.5);
+  EXPECT_EQ(cu_stl::get<double>(other), 4.5);
+
+  cu_stl::variant<int, double> copy(other);
+  EXPECT_EQ(copy.index(), 1U);
+  EXPECT_EQ(cu_stl::get<double>(copy), 4.5);
+  cu_stl::variant<int, double> assigned;
+  assigned = copy;
+  EXPECT_EQ(cu_stl::get<double>(assigned), 4.5);
+  cu_stl::variant<int, double> moved(cu_stl::move(assigned));
+  EXPECT_EQ(cu_stl::get<double>(moved), 4.5);
+
+  cu_stl::variant<int, double> swapped;
+  swapped.emplace<int>(10);
+  moved.swap(swapped);
+  EXPECT_EQ(cu_stl::get<int>(moved), 10);
+  EXPECT_EQ(cu_stl::get<double>(swapped), 4.5);
+
+  int visited = cu_stl::visit(
+      [](const auto& alternative) {
+        using alternative_type =
+            cu_stl::remove_cvref_t<decltype(alternative)>;
+        if constexpr(cu_stl::is_same<alternative_type, int>::value)
+          return alternative;
+        else
+          return static_cast<int>(alternative * 10);
+      },
+      moved);
+  EXPECT_EQ(visited, 10);
+  const auto& const_swapped = swapped;
+  int const_visited = cu_stl::visit(
+      [](const auto& alternative) { return static_cast<int>(alternative); },
+      const_swapped);
+  EXPECT_EQ(const_visited, 4);
+
+  static_assert(cu_stl::variant_size_v<decltype(value)> == 3);
+  static_assert(cu_stl::is_same<
+                cu_stl::variant_alternative_t<1, decltype(value)>,
+                double>::value);
+
+  cu_stl::variant<cu_stl::monostate, int> monostate_first;
+  EXPECT_TRUE(cu_stl::holds_alternative<cu_stl::monostate>(monostate_first));
+  monostate_first = 42;
+  EXPECT_EQ(cu_stl::get<int>(monostate_first), 42);
+
+  cu_stl::variant<int, cu_stl::string> text_value(
+      cu_stl::in_place_type<cu_stl::string>, "hello");
+  EXPECT_EQ(cu_stl::get<cu_stl::string>(text_value),
+            cu_stl::string("hello"));
+  text_value = 5;
+  EXPECT_TRUE(cu_stl::holds_alternative<int>(text_value));
+  text_value.emplace<cu_stl::string>("world");
+  EXPECT_EQ(cu_stl::get<cu_stl::string>(text_value),
+            cu_stl::string("world"));
+  cu_stl::variant<int, cu_stl::string> text_copy(text_value);
+  EXPECT_EQ(cu_stl::get<cu_stl::string>(text_copy),
+            cu_stl::string("world"));
+}
+
+TEST(HostTypes, IntegerCharconv)
+{
+  char buffer[40] = {};
+  auto to_result = cu_stl::to_chars(buffer, buffer + 40, 12345);
+  EXPECT_EQ(to_result.ec, cu_stl::errc{});
+  EXPECT_EQ(std::string(buffer, to_result.ptr), "12345");
+
+  to_result = cu_stl::to_chars(buffer, buffer + 40, -255, 16);
+  EXPECT_EQ(to_result.ec, cu_stl::errc{});
+  EXPECT_EQ(std::string(buffer, to_result.ptr), "-ff");
+
+  to_result = cu_stl::to_chars(buffer, buffer + 40, 255u, 2);
+  EXPECT_EQ(to_result.ec, cu_stl::errc{});
+  EXPECT_EQ(std::string(buffer, to_result.ptr), "11111111");
+
+  to_result = cu_stl::to_chars(buffer, buffer + 40, 35, 36);
+  EXPECT_EQ(to_result.ec, cu_stl::errc{});
+  EXPECT_EQ(std::string(buffer, to_result.ptr), "z");
+
+  to_result = cu_stl::to_chars(buffer, buffer + 2, 12345);
+  EXPECT_EQ(to_result.ec, cu_stl::errc::value_too_large);
+  EXPECT_EQ(to_result.ptr, buffer + 2);
+
+  int value = 0;
+  const char* input = "12345x";
+  auto from_result = cu_stl::from_chars(input, input + 6, value);
+  EXPECT_EQ(from_result.ec, cu_stl::errc{});
+  EXPECT_EQ(from_result.ptr, input + 5);
+  EXPECT_EQ(value, 12345);
+
+  value = 0;
+  from_result = cu_stl::from_chars(input, input + 6, value, 16);
+  EXPECT_EQ(from_result.ec, cu_stl::errc{});
+  EXPECT_EQ(value, 0x12345);
+  EXPECT_EQ(from_result.ptr, input + 5);
+
+  value = 0;
+  const char* hex = "-ff";
+  from_result = cu_stl::from_chars(hex, hex + 3, value, 16);
+  EXPECT_EQ(from_result.ec, cu_stl::errc{});
+  EXPECT_EQ(value, -255);
+
+  value = 0;
+  const char* minimum = "-2147483648";
+  from_result = cu_stl::from_chars(minimum, minimum + 11, value);
+  EXPECT_EQ(from_result.ec, cu_stl::errc{});
+  EXPECT_EQ(value, -2147483647 - 1);
+
+  value = 7;
+  const char* overflow = "999999999999999999999";
+  from_result = cu_stl::from_chars(overflow, overflow + 21, value);
+  EXPECT_EQ(from_result.ec, cu_stl::errc::result_out_of_range);
+  EXPECT_EQ(from_result.ptr, overflow + 21);
+  EXPECT_EQ(value, 7);
+
+  value = 7;
+  const char* invalid = "abc";
+  from_result = cu_stl::from_chars(invalid, invalid + 3, value);
+  EXPECT_EQ(from_result.ec, cu_stl::errc::invalid_argument);
+  EXPECT_EQ(from_result.ptr, invalid);
+  EXPECT_EQ(value, 7);
+
+  value = 7;
+  const char* plus = "+12";
+  from_result = cu_stl::from_chars(plus, plus + 3, value);
+  EXPECT_EQ(from_result.ec, cu_stl::errc::invalid_argument);
+  EXPECT_EQ(value, 7);
+}
+
+
+TEST(HostTypes, IteratorTraits)
+{
+  static_assert(
+      cu_stl::is_same<cu_stl::iter_reference_t<int*>, int&>::value,
+      "cu_stl::iter_reference_t");
+  static_assert(cu_stl::is_same<std::iter_value_t<int*>, int>::value,
+                "std::iter_value_t");
+  static_assert(cu_stl::is_same<std::iter_difference_t<int*>,
+                                std::ptrdiff_t>::value,
+                "std::iter_difference_t");
+  static_assert(
+      cu_stl::is_same<std::iter_rvalue_reference_t<int*>, int&&>::value,
+      "std::iter_rvalue_reference_t");
+
+  int values[1] = {1};
+  cu_stl::iter_reference_t<int*> reference = values[0];
+  reference = 2;
+  EXPECT_EQ(values[0], 2);
 }

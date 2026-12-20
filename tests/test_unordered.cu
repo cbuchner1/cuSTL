@@ -12,10 +12,19 @@
 #include <cuda_runtime.h>
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <utility>
 
 namespace
 {
+  struct identity_hash
+  {
+    __host__ __device__ std::size_t operator()(int value) const noexcept
+    {
+      return static_cast<std::size_t>(value);
+    }
+  };
+
   __global__ void unordered_kernel(int* output)
   {
     cu_stl::unordered_map<int, int> map;
@@ -56,6 +65,76 @@ namespace
     output[9] = map_sum;
     multi_map.erase(5);
     output[10] = static_cast<int>(multi_map.size());
+
+    cu_stl::unordered_map<int, int, identity_hash> bucket_map(8);
+    bucket_map.emplace(1, 10);
+    bucket_map.emplace(9, 90);
+    bucket_map.emplace(2, 20);
+    output[11] = static_cast<int>(bucket_map.bucket_count());
+    output[12] = static_cast<int>(bucket_map.bucket(1));
+    output[13] = static_cast<int>(bucket_map.bucket_size(1));
+    int local_sum = 0;
+    for(auto iterator = bucket_map.begin(1);
+        iterator != bucket_map.end(1); ++iterator)
+      local_sum += iterator->first + iterator->second;
+    output[14] = local_sum;
+    const auto& const_bucket_map = bucket_map;
+    int const_local_count = 0;
+    for(auto iterator = const_bucket_map.cbegin(1);
+        iterator != const_bucket_map.cend(1); ++iterator)
+      ++const_local_count;
+    output[15] = const_local_count;
+
+    cu_stl::unordered_map<int, int> unique_map;
+    unique_map.emplace(2, 20);
+    cu_stl::unordered_multimap<int, int, identity_hash> multi_source;
+    multi_source.emplace(1, 10);
+    multi_source.emplace(1, 11);
+    multi_source.emplace(2, 20);
+    multi_source.emplace(3, 30);
+    unique_map.merge(multi_source);
+    output[16] = static_cast<int>(unique_map.size());
+    output[17] = static_cast<int>(multi_source.size());
+    output[18] = static_cast<int>(unique_map.count(1));
+    output[19] = static_cast<int>(multi_source.count(1));
+
+    cu_stl::unordered_multimap<int, int> multi_destination;
+    multi_destination.emplace(1, 100);
+    cu_stl::unordered_map<int, int, identity_hash> unique_source;
+    unique_source.emplace(1, 10);
+    unique_source.emplace(2, 20);
+    multi_destination.merge(unique_source);
+    output[20] = static_cast<int>(multi_destination.size());
+    output[21] = static_cast<int>(unique_source.size());
+
+    cu_stl::unordered_set<int, identity_hash> set_destination;
+    set_destination.insert(2);
+    cu_stl::unordered_multiset<int, identity_hash> set_source;
+    set_source.insert(1);
+    set_source.insert(1);
+    set_source.insert(2);
+    set_source.insert(3);
+    set_destination.merge(set_source);
+    output[22] = static_cast<int>(set_destination.size());
+    output[23] = static_cast<int>(set_source.size());
+
+    cu_stl::unordered_multiset<int> multi_set_destination;
+    multi_set_destination.insert(1);
+    cu_stl::unordered_set<int, identity_hash> unique_set_source;
+    unique_set_source.insert(1);
+    unique_set_source.insert(2);
+    multi_set_destination.merge(unique_set_source);
+    output[24] = static_cast<int>(multi_set_destination.size());
+    output[25] = static_cast<int>(unique_set_source.size());
+
+    cu_stl::unordered_map<int, int, identity_hash> node_source;
+    node_source.emplace(5, 50);
+    auto node_handle = node_source.extract(5);
+    cu_stl::unordered_map<int, int> node_destination;
+    auto node_inserted =
+        node_destination.insert(cu_stl::move(node_handle));
+    output[26] = node_inserted.inserted ? 1 : 0;
+    output[27] = node_destination.at(5);
   }
 }
 
@@ -162,6 +241,110 @@ TEST(Unordered, MultimapAndMultiset)
   EXPECT_EQ(set.count(4), 2u);
 }
 
+TEST(Unordered, LocalBucketIteration)
+{
+  cu_stl::unordered_map<int, int, identity_hash> values(8);
+  values.emplace(1, 10);
+  values.emplace(9, 90);
+  values.emplace(2, 20);
+
+  EXPECT_EQ(values.bucket_count(), 8u);
+  EXPECT_EQ(values.bucket(1), 1u);
+  EXPECT_EQ(values.bucket_size(1), 2u);
+  EXPECT_EQ(values.bucket_size(0), 0u);
+
+  int local_sum = 0;
+  int local_count = 0;
+  for(auto iterator = values.begin(1); iterator != values.end(1); ++iterator)
+  {
+    local_sum += iterator->first + iterator->second;
+    ++local_count;
+  }
+  EXPECT_EQ(local_count, 2);
+  EXPECT_EQ(local_sum, 110);
+
+  int const_count = 0;
+  const auto& const_values = values;
+  for(auto iterator = const_values.begin(1);
+      iterator != const_values.end(1); ++iterator)
+    ++const_count;
+  EXPECT_EQ(const_count, 2);
+
+  int cbegin_count = 0;
+  for(auto iterator = values.cbegin(1); iterator != values.cend(1); ++iterator)
+    ++cbegin_count;
+  EXPECT_EQ(cbegin_count, 2);
+
+  cu_stl::unordered_set<int, identity_hash> set(8);
+  set.insert(1);
+  set.insert(9);
+  set.insert(2);
+  EXPECT_EQ(set.bucket(1), 1u);
+  EXPECT_EQ(set.bucket_size(1), 2u);
+  int set_sum = 0;
+  for(auto iterator = set.begin(1); iterator != set.end(1); ++iterator)
+    set_sum += *iterator;
+  EXPECT_EQ(set_sum, 10);
+}
+
+TEST(Unordered, CrossTypeMerge)
+{
+  cu_stl::unordered_map<int, int> unique_map;
+  unique_map.emplace(2, 20);
+  cu_stl::unordered_multimap<int, int, identity_hash> multi_source;
+  multi_source.emplace(1, 10);
+  multi_source.emplace(1, 11);
+  multi_source.emplace(2, 20);
+  multi_source.emplace(3, 30);
+  unique_map.merge(multi_source);
+  EXPECT_EQ(unique_map.size(), 3u);
+  EXPECT_EQ(multi_source.size(), 2u);
+  EXPECT_EQ(unique_map.count(1), 1u);
+  EXPECT_EQ(unique_map.count(2), 1u);
+  EXPECT_EQ(unique_map.count(3), 1u);
+  EXPECT_EQ(multi_source.count(1), 1u);
+  EXPECT_EQ(multi_source.count(2), 1u);
+
+  cu_stl::unordered_multimap<int, int> multi_destination;
+  multi_destination.emplace(1, 100);
+  cu_stl::unordered_map<int, int, identity_hash> unique_source;
+  unique_source.emplace(1, 10);
+  unique_source.emplace(2, 20);
+  multi_destination.merge(unique_source);
+  EXPECT_EQ(multi_destination.size(), 3u);
+  EXPECT_EQ(unique_source.size(), 0u);
+
+  cu_stl::unordered_set<int, identity_hash> set_destination;
+  set_destination.insert(2);
+  cu_stl::unordered_multiset<int, identity_hash> set_source;
+  set_source.insert(1);
+  set_source.insert(1);
+  set_source.insert(2);
+  set_source.insert(3);
+  set_destination.merge(set_source);
+  EXPECT_EQ(set_destination.size(), 3u);
+  EXPECT_EQ(set_source.size(), 2u);
+  EXPECT_EQ(set_source.count(1), 1u);
+  EXPECT_EQ(set_source.count(2), 1u);
+
+  cu_stl::unordered_multiset<int> multi_set_destination;
+  multi_set_destination.insert(1);
+  cu_stl::unordered_set<int, identity_hash> unique_set_source;
+  unique_set_source.insert(1);
+  unique_set_source.insert(2);
+  multi_set_destination.merge(unique_set_source);
+  EXPECT_EQ(multi_set_destination.size(), 3u);
+  EXPECT_EQ(unique_set_source.size(), 0u);
+
+  cu_stl::unordered_map<int, int, identity_hash> node_source;
+  node_source.emplace(5, 50);
+  auto node_handle = node_source.extract(5);
+  cu_stl::unordered_map<int, int> node_destination;
+  auto inserted = node_destination.insert(cu_stl::move(node_handle));
+  EXPECT_TRUE(inserted.inserted);
+  EXPECT_EQ(node_destination.at(5), 50);
+}
+
 TEST(Unordered, InitializerLists)
 {
   cu_stl::unordered_map<int, int> values{
@@ -185,9 +368,10 @@ TEST(Unordered, Device)
     GTEST_SKIP() << "no managed heap is active";
   int* output = nullptr;
   ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&output),
-                              11 * sizeof(int)),
+                              28 * sizeof(int)),
             cudaSuccess);
-  *output = 0;
+  for(int index = 0; index < 28; ++index)
+    output[index] = -1;
 
   unordered_kernel<<<1, 1>>>(output);
   ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
@@ -202,5 +386,22 @@ TEST(Unordered, Device)
   EXPECT_EQ(output[8], 2);
   EXPECT_EQ(output[9], 101);
   EXPECT_EQ(output[10], 1);
+  EXPECT_EQ(output[11], 8);
+  EXPECT_EQ(output[12], 1);
+  EXPECT_EQ(output[13], 2);
+  EXPECT_EQ(output[14], 110);
+  EXPECT_EQ(output[15], 2);
+  EXPECT_EQ(output[16], 3);
+  EXPECT_EQ(output[17], 2);
+  EXPECT_EQ(output[18], 1);
+  EXPECT_EQ(output[19], 1);
+  EXPECT_EQ(output[20], 3);
+  EXPECT_EQ(output[21], 0);
+  EXPECT_EQ(output[22], 3);
+  EXPECT_EQ(output[23], 2);
+  EXPECT_EQ(output[24], 3);
+  EXPECT_EQ(output[25], 0);
+  EXPECT_EQ(output[26], 1);
+  EXPECT_EQ(output[27], 50);
   cudaFree(output);
 }

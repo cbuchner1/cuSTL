@@ -7,7 +7,7 @@ device-policy overloads. A no-policy call remains the host API. A host caller
 can use the algorithms with cuSTL containers, raw pointers and arrays, and
 other host-side iterators.
 
-The current release includes:
+The current implementation includes:
 
 - sorting: `sort`, `stable_sort`, `partial_sort`;
 - searching and bounds: `find`, `find_if`, `find_if_not`, `binary_search`,
@@ -26,7 +26,11 @@ The current release includes:
   `set_union`, `set_intersection`, `set_difference`,
   `set_symmetric_difference`;
 - permutations and scalar helpers: `next_permutation`, `prev_permutation`,
-  `clamp`, `minmax`.
+  `clamp`, `minmax`;
+- additional classic algorithms: `shift_left`, `shift_right`,
+  `is_permutation`, `lexicographical_compare`, `partition_copy`,
+  `is_partitioned`, `swap_ranges`, `sample`, `remove_copy*`,
+  `replace_copy*`, `reverse_copy`.
 
 `accumulate`, `iota`, `inner_product`, `reduce`, and the scan algorithms
 `inclusive_scan`/`exclusive_scan` are provided by the separate
@@ -52,10 +56,10 @@ The host implementations are intentionally modest and allocation-free:
 - `stable_sort` uses a stable insertion sort, `O(n^2)`.
 - `partial_sort` uses selection of the smallest elements, with cost
   proportional to the selected prefix times the remaining range.
-- `nth_element` reuses the full host sort and therefore has `O(n log n)` cost
-  rather than the standard average linear cost.
+- `nth_element` uses median-of-three quickselect with average linear cost.
+  Adversarial inputs can approach quadratic cost.
 
-These are correctness-first choices for the host release. They can be improved
+These are correctness-first choices for the host implementation. They can be improved
 later without changing the public signatures.
 
 Algorithms operate directly on iterators and do **not** acquire container
@@ -81,8 +85,9 @@ current device set covers:
 - element queries: `min_element`, `max_element`, `minmax_element`;
 - comparisons: `equal`, `mismatch`.
 
-The newer sequence, search, set, permutation, and scalar operations listed in
-the host scope above have `device_single_thread` overloads. They execute
+The newer sequence, search, set, permutation, classic-copy, and scalar
+operations listed in the host scope above have `device_single_thread` overloads.
+They execute
 serially in the device thread and deliberately do not add group-policy parallel
 implementations; group-policy calls are rejected by a static_assert with a
 serial-algorithm message.

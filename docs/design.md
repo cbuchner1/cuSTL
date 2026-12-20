@@ -2,11 +2,15 @@
 
 ## Scope
 
+The [standard library interoperability](standard-library-interop.md) page
+records which standard facilities are device-usable on both supported
+toolchains and which implementations cuSTL must provide itself.
+
 cuSTL is an STL-shaped library for objects that live in CUDAManagedHeap's
 managed heap. It implements `vector`, `vector<bool>`, `list`, `forward_list`,
 `deque`, `map`, `multimap`, `set`, `multiset`, the four `unordered` containers,
 `array`, `bitset`, `basic_string`/`string`, `string_view`, the adaptors
-`stack`, `queue`, and `priority_queue`, `optional`, `span`, a minimal
+`stack`, `queue`, and `priority_queue`, `optional`, `variant`, `span`, a
 ranges/views layer, host algorithm and numeric subsets, and explicit
 cooperative device algorithms, with
 a C++20 baseline and CUDA 12.9. It builds with either nvcc or Clang as the CUDA
@@ -109,7 +113,7 @@ its own lock because its push/pop operations perform several element accesses
 as one logical operation. `string_view` is non-owning and does not lock.
 
 The mutex word lives in the container's managed allocation. It is
-`cu_managed::system_mutex` from CUDAManagedHeap 0.6.3. That mutex is implemented
+`cu_managed::system_mutex` from CUDAManagedHeap 0.6.4. That mutex is implemented
 through the public `system_atomic_ref<unsigned int, true>` facade, which uses
 `std::atomic_ref` on the host and `cuda::atomic_ref` with system scope on the
 device. Host contenders call `std::this_thread::yield()`; device contenders use
@@ -204,8 +208,8 @@ Singly-linked nodes allocated with `Object::new`. The container stores a
 sentinel and a cached size. Iterators are forward-only; `before_begin`,
 `insert_after`, `emplace_after`, `erase_after`, front operations, resize,
 remove, remove_if, `sort`, `merge`, `splice_after`, `unique`, `reverse`,
-copy/move, and swap are provided. `sort` uses a stable node-relinking insertion
-sort with `O(n^2)` worst-case cost; `merge` and `splice_after` relink nodes
+copy/move, and swap are provided. `sort` uses a stable node-relinking merge
+sort with `O(n log n)` worst-case cost; `merge` and `splice_after` relink nodes
 without allocation.
 
 ### list
@@ -214,8 +218,8 @@ Doubly linked nodes. Each node derives from `cu_managed::Object` and is
 allocated with `new`; node allocation therefore follows the active heap from
 host or device. The list object itself also derives from `Object`. Member
 algorithms `sort`, `merge`, `splice`, `unique`, `remove`, `remove_if`, and
-`reverse` are provided. `sort` is a stable node-relinking insertion sort with
-`O(n^2)` worst-case cost; `merge` and `splice` relink nodes without allocation.
+`reverse` are provided. `sort` is a stable node-relinking merge sort with
+`O(n log n)` worst-case cost; `merge` and `splice` relink nodes without allocation.
 
 ### map, set, multimap, and multiset
 
@@ -357,11 +361,19 @@ uses forward-only iterators. The unordered containers use forward iterators.
 The containers expose `begin`/`end`, `cbegin`/`cend`, `rbegin`/`rend`, and
 `crbegin`/`crend` where the container supports them.
 
+Iterators and iterator adaptors are non-owning value types. They are not
+`cu_managed::Object`s: they do not own managed storage, are normally copied by
+value, and must remain cheap and device-callable. Only owning containers and
+their individually allocated nodes derive from `cu_managed::Object`. Deriving
+an iterator from `cu_managed::Object` would route `new` to the managed heap and
+make the iterator non-trivially copyable, which is neither needed nor desirable.
+
 Reverse iteration uses `cu_stl::reverse_iterator` from `<cu_stl/iterator>`.
-It is intentionally not `std::reverse_iterator`: the standard adapter is not
-reliably device-callable with both supported CUDA compilers. The cuSTL adapter
-is annotated for host and device and works with raw pointers as well as the
-bidirectional container iterators.
+This is currently the container-facing API. Standard `std::reverse_iterator`
+and `std::move_iterator` have since been verified device-usable with both
+supported toolchains, so the cuSTL adapters are aliasing candidates rather than
+device-support requirements; see
+[Standard library interoperability](standard-library-interop.md).
 
 Iterator invalidation follows the container's mutation rules, with the
 additional concurrency caveat that an iterator is never a lock. `forward_list`
@@ -376,7 +388,7 @@ decrement. See the concurrency contract above.
   initialized before any container storage, node, or raw buffer is constructed.
   Host-only use may instead run without an active heap through the explicit
   host fallback described below; that mode is not device-capable.
-- cuSTL uses CUDAManagedHeap 0.6.3's lifetime helpers (`construct_at`, `destroy_at`,
+- cuSTL uses CUDAManagedHeap 0.6.4's lifetime helpers (`construct_at`, `destroy_at`,
   `destroy_range`, `relocate_construct`) and RAII storage
   (`managed_raw_array<T, allocation_fallback::host_malloc>`, which delegates to
   the new `managed_raw_allocation`) directly from `<cu_managed/memory>`. The
@@ -453,9 +465,9 @@ The requested extension set, the host algorithm and numeric subsets, and the
 device algorithms are implemented. Generic device algorithms accept forward
 iterators, `reverse` accepts bidirectional iterators, and sorting remains
 random-access. Further possible targets include single-pass input/output
-iterator support, local bucket iteration for unordered containers, cross-type
-unordered merge, a fuller ranges/views/adaptor layer, and device-capable
-equivalents of currently absent host-only facilities.
+iterator support, completion of the ranges concept hierarchy and adaptor
+composition, and device-capable equivalents of currently absent host-only
+facilities.
 
 ## Verification status
 
@@ -484,7 +496,15 @@ iterator coverage, device
 cooperative/scope-selected launch helpers. Additional coverage exercises the
 newer serial device algorithms, multi-container node handles, modern
 associative insertion, optional/span/callable utilities, string search and
-conversions, and the minimal ranges/views layer. A
+conversions, the ranges/views layer including `filter`, `take`, `drop`,
+`reverse`, and range overloads, the C++20 container `erase`/`erase_if` free
+functions, the additional classic algorithms, integer `charconv`, the transform
+numeric operations, the device-capable iterator reference trait, bucket-local
+unordered iteration, cross-type unordered merge, group-policy overloads for
+the group-capable classic algorithms, stable merge-sort coverage for
+linked-list containers, `nth_element` partition coverage, mutable map
+node-handle keys, the range/iterator concept subset, and the device-capable
+variant implementation. A
 header-structure suite includes only
 standard-compatible headers and verifies that paired container declarations are
 exposed by the right headers. A device-link test across two CUDA translation

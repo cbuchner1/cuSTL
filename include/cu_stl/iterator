@@ -52,10 +52,14 @@ namespace cu_stl
     using iterator_category = std::random_access_iterator_tag;
   };
 
-  // Device-capable counterpart of std::reverse_iterator. The standard adapter
-  // is not reliably device-callable with both supported CUDA compilers, so
-  // cuSTL provides its own. It works with pointers and with the bidirectional
-  // iterators of list, map, and set.
+  template<class T>
+  using iter_reference_t = decltype(*cu_stl::declval<T&>());
+
+  // Device-capable reverse iterator used by cuSTL containers. Standard
+  // std::reverse_iterator is also device-callable with both supported
+  // toolchains; this custom adapter is retained as the current container API
+  // and is a candidate for aliasing. It works with pointers and with the
+  // bidirectional iterators of list, map, and set.
   template<class Iterator>
   class reverse_iterator
   {
@@ -247,6 +251,14 @@ namespace cu_stl
     __host__ __device__ reference operator*() const
     {
       return cu_stl::move(*current_);
+    }
+
+    __host__ __device__ decltype(auto) operator->() const
+    {
+      if constexpr(is_pointer<Iterator>::value)
+        return current_;
+      else
+        return current_.operator->();
     }
 
     __host__ __device__ move_iterator& operator++() noexcept

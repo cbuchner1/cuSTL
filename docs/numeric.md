@@ -1,6 +1,6 @@
 # Numeric algorithms
 
-`<cu_stl/numeric>` provides a small numeric subset:
+`<cu_stl/numeric>` provides a numeric subset:
 
 - `accumulate(first, last, initial)` folds a range with `+`;
 - `accumulate(first, last, initial, operation)` folds a range with a caller
@@ -17,6 +17,12 @@
   prefix scan with an initial value and a caller-supplied operation;
 - `iota(first, last, value)` assigns consecutive values to a range;
 - `inner_product(first1, last1, first2, initial)` forms an inner product;
+- `transform_reduce(first, last, initial, operation, transform)` transforms
+  and reduces one range;
+- `transform_reduce(first1, last1, first2, initial)` and its operation
+  overloads form a transformed binary reduction;
+- `transform_inclusive_scan` and `transform_exclusive_scan` write transformed
+  prefix scans;
 - `reduce(first, last, initial)` reduces a range with `+`;
 - `reduce(first, last, initial, operation)` reduces with a caller-supplied
   operation;
@@ -33,8 +39,10 @@ The scalar helpers `gcd`, `lcm`, and `midpoint` are host/device callable.
 
 ## Device availability
 
-- `iota`, `inner_product`, `reduce`, `inclusive_scan`, and `exclusive_scan`
-  have policy-first device overloads for all supported group scopes.
+- `iota`, `inner_product`, `reduce`, `inclusive_scan`, `exclusive_scan`,
+  `transform_reduce`, `transform_inclusive_scan`, and
+  `transform_exclusive_scan` have policy-first device overloads for all
+  supported group scopes.
 - `accumulate`, `partial_sum`, and `adjacent_difference` have serial
   `device_single_thread` overloads. Group-policy calls are rejected at compile
   time with a static_assert because their serial order is part of the operation
@@ -52,10 +60,11 @@ combine them with the supplied operation, so their reduction order is
 unspecified. Use them with associative/commutative operations. For the exact
 serial order, use the host overloads or the serial device overloads.
 
-Device `inclusive_scan` and `exclusive_scan` define the output order, but the
-binary operation must be associative for the parallel implementation. The
-initial value is included once. As with other parallel algorithms, do not pass
-a non-associative operation if the device and host results must agree.
+Device `inclusive_scan`, `exclusive_scan`, `transform_inclusive_scan`, and
+`transform_exclusive_scan` define the output order, but the binary operation
+must be associative for the parallel implementation. The initial value is
+included once. As with other parallel algorithms, do not pass a non-associative
+operation if the device and host results must agree.
 
 ## Parallel alternatives
 

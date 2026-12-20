@@ -5,6 +5,7 @@
 #pragma once
 
 #include "detail/config.hpp"
+#include "detail/container_erase.hpp"
 #include "detail/errors.hpp"
 #include "detail/synchronization.hpp"
 #include "detail/utility.hpp"
@@ -1671,6 +1672,39 @@ namespace cu_stl
   __host__ __device__ inline string to_string(unsigned long long value)
   {
     return detail::integer_to_string(value);
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ typename basic_string<CharT, Traits>::size_type erase(
+      basic_string<CharT, Traits>& container, CharT value)
+  {
+    return detail::erase_value(container, value);
+  }
+
+  template<class CharT, class Traits>
+  __host__ __device__ typename basic_string<CharT, Traits>::size_type erase(
+      basic_string<CharT, Traits>& container,
+      const basic_string<CharT, Traits>& value)
+  {
+    using size_type = typename basic_string<CharT, Traits>::size_type;
+    if(value.empty())
+      return 0;
+    size_type removed = 0;
+    size_type position = 0;
+    while((position = container.find(value, position)) !=
+          basic_string<CharT, Traits>::npos)
+    {
+      container.erase(position, value.size());
+      ++removed;
+    }
+    return removed;
+  }
+
+  template<class CharT, class Traits, class Predicate>
+  __host__ __device__ typename basic_string<CharT, Traits>::size_type erase_if(
+      basic_string<CharT, Traits>& container, Predicate predicate)
+  {
+    return detail::erase_if_value(container, predicate);
   }
 
   using wstring = basic_string<wchar_t>;

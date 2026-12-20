@@ -572,48 +572,88 @@ namespace cu_stl
       detail::system_lock_guard guard(mutex_);
       if(size_ < 2)
         return;
-      node* current = head_;
+      node* list = head_;
       head_ = nullptr;
       tail_ = nullptr;
-      size_type working_size = 0;
+      for(size_type width = 1; width < size_; width *= 2)
+      {
+        node* current = list;
+        node* new_head = nullptr;
+        node* new_tail = nullptr;
+        while(current != nullptr)
+        {
+          node* left = current;
+          node* left_end = left;
+          for(size_type index = 1;
+              index < width && left_end->next != nullptr; ++index)
+            left_end = left_end->next;
+          node* right = left_end->next;
+          left_end->next = nullptr;
+          node* right_end = right;
+          if(right != nullptr)
+          {
+            for(size_type index = 1;
+                index < width && right_end->next != nullptr; ++index)
+              right_end = right_end->next;
+          }
+          node* next = nullptr;
+          if(right_end != nullptr)
+          {
+            next = right_end->next;
+            right_end->next = nullptr;
+          }
+          node* merged_head = nullptr;
+          node* merged_tail = nullptr;
+          while(left != nullptr && right != nullptr)
+          {
+            node* chosen;
+            if(compare(right->value, left->value))
+            {
+              chosen = right;
+              right = right->next;
+            }
+            else
+            {
+              chosen = left;
+              left = left->next;
+            }
+            chosen->next = nullptr;
+            if(merged_tail != nullptr)
+              merged_tail->next = chosen;
+            else
+              merged_head = chosen;
+            merged_tail = chosen;
+          }
+          node* remaining = left != nullptr ? left : right;
+          if(remaining != nullptr)
+          {
+            if(merged_tail != nullptr)
+              merged_tail->next = remaining;
+            else
+              merged_head = remaining;
+            while(remaining->next != nullptr)
+              remaining = remaining->next;
+            merged_tail = remaining;
+          }
+          if(new_tail != nullptr)
+            new_tail->next = merged_head;
+          else
+            new_head = merged_head;
+          new_tail = merged_tail;
+          current = next;
+        }
+        list = new_head;
+      }
+      head_ = list;
+      node* previous = nullptr;
+      node* current = head_;
       while(current != nullptr)
       {
-        node* next = current->next;
-        current->next = nullptr;
-        current->previous = nullptr;
-        node* position = head_;
-        while(position != nullptr &&
-              !compare(current->value, position->value))
-          position = position->next;
-        if(position == nullptr)
-        {
-          if(tail_ == nullptr)
-            head_ = tail_ = current;
-          else
-          {
-            current->previous = tail_;
-            tail_->next = current;
-            tail_ = current;
-          }
-        }
-        else if(position == head_)
-        {
-          current->next = head_;
-          head_->previous = current;
-          head_ = current;
-        }
-        else
-        {
-          node* previous = position->previous;
-          previous->next = current;
-          current->previous = previous;
-          current->next = position;
-          position->previous = current;
-        }
-        ++working_size;
-        current = next;
+        current->previous = previous;
+        previous = current;
+        current = current->next;
       }
-      size_ = working_size;
+      tail_ = previous;
     }
 
     __host__ __device__ void sort()
@@ -1019,5 +1059,23 @@ namespace cu_stl
   {
     template<class T>
     struct is_ordered_container<list<T>> : std::true_type {};
+  }
+
+  template<class T>
+  __host__ __device__ typename list<T>::size_type erase(
+      list<T>& container, const T& value)
+  {
+    const auto old_size = container.size();
+    container.remove(value);
+    return old_size - container.size();
+  }
+
+  template<class T, class Predicate>
+  __host__ __device__ typename list<T>::size_type erase_if(
+      list<T>& container, Predicate predicate)
+  {
+    const auto old_size = container.size();
+    container.remove_if(predicate);
+    return old_size - container.size();
   }
 } // namespace cu_stl

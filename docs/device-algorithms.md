@@ -60,13 +60,24 @@ The device overloads currently cover element-wise operations:
 - `copy_if`, `remove`, `remove_if`
 - `sort`, `stable_sort`, `partial_sort`
 
-In addition, the newer sequence/search/set/permutation algorithms
-(`unique`, `partition`, `stable_partition`, `nth_element`, `rotate`, `merge`,
-`inplace_merge`, `shuffle`, `is_sorted`, `search`, set operations,
-permutations, `copy_backward`, `for_each_n`, `clamp`, and `minmax`) are
-available with `device_single_thread`. They are serial by design; group-policy
-calls are rejected by a static_assert, and no group-policy parallel overlay is
-provided. The scalar helpers are host/device callable.
+In addition, the newer classic algorithms have group-policy parallel
+overloads where their semantics allow it:
+
+- `is_partitioned`, `swap_ranges`, `replace_copy`, `replace_copy_if`, and
+  `reverse_copy` support group policies directly. `is_partitioned` uses group
+  reductions, so grid-scope use requires `device_scratch`; the other four need
+  no scratch.
+- `remove_copy`, `remove_copy_if`, and `partition_copy` support
+  `device_scratch` group policies and preserve stable output order. They require
+  forward input and output iterators.
+- The remaining newer sequence/search/set/permutation algorithms (`unique`,
+  `partition`, `stable_partition`, `nth_element`, `rotate`, `merge`,
+  `inplace_merge`, `shuffle`, `is_sorted`, `search`, set operations,
+  permutations, `shift_left`, `shift_right`, `is_permutation`,
+  `lexicographical_compare`, `sample`, `copy_backward`, `for_each_n`, `clamp`,
+  and `minmax`) are available with `device_single_thread`. They are serial by
+  design; group-policy calls are rejected by a static_assert. The scalar
+  helpers are host/device callable.
 
 `copy`, `copy_n`, `copy_if`, `transform`, `fill_n`, and `generate_n` return the
 output end iterator, matching the host overloads. `for_each` returns the
@@ -77,12 +88,13 @@ the output-taking forms require forward output iterators. They acquire no
 container locks.
 
 Stable compaction uses the `device_single_thread` policy directly, or a
-`device_scratch` policy for parallel scopes. `copy_if` needs prefix-count
-scratch only; `remove`/`remove_if` stage surviving elements in scratch to avoid
-overwriting unread input. For a group of `G` threads and a range of `N`
-elements:
+`device_scratch` policy for parallel scopes. `copy_if`, `remove_copy`,
+`remove_copy_if`, and `partition_copy` need prefix-count scratch only;
+`remove`/`remove_if` stage surviving elements in scratch to avoid overwriting
+unread input. For a group of `G` threads and a range of `N` elements:
 
-- `copy_if` requires `(G + 1) * sizeof(std::size_t)` bytes;
+- `copy_if`, `remove_copy`, `remove_copy_if`, and `partition_copy` require
+  `(G + 1) * sizeof(std::size_t)` bytes;
 - `remove` and `remove_if` require
   `align_up((G + 1) * sizeof(std::size_t), alignof(T)) + N * sizeof(T)`
   bytes.
@@ -133,9 +145,10 @@ one optional state per block and require
 `block_count * (sizeof(T) + alignof(T))` bytes as a safe bound.
 
 Block-scope reductions use a fixed internal shared-memory reduction over up to
-32 warps. Tile and coalesced reductions use the cooperative-groups reduction
-primitives. Grid-scope count, predicate, and search reductions use atomics on
-the first caller-provided scratch word; typed reductions and element queries use
+32 warps. Blocks smaller than 32 threads and partial warps are supported. Tile
+and coalesced reductions use the cooperative-groups reduction primitives.
+Grid-scope count, predicate, and search reductions use atomics on the first
+caller-provided scratch word; typed reductions and element queries use
 group-sized scratch state, and sorting/compaction use their staging layouts.
 Block scans use cooperative-groups scans within each warp and shared memory for
 the cross-warp offsets; tile and coalesced scans use cooperative-groups scans
@@ -264,7 +277,7 @@ remains random-access by standard. `accumulate`, `partial_sum`, and
 `adjacent_difference` are available with `device_single_thread` for exact serial
 order; group-policy calls are rejected with a static_assert, and parallel group
 use goes through `reduce` or the scan algorithms. The
-current release covers element-wise operations, replacements/reversal, stable
+current implementation covers element-wise operations, replacements/reversal, stable
 compaction/removal, sorting, reductions, scans, predicates, searches/bounds,
 element queries, comparisons, and device `iota`/`inner_product`/`reduce`; the
 newer sequence/search/set/permutation algorithms are available serially with

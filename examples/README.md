@@ -14,7 +14,7 @@ Every source file is under 100 lines.
 
 | Example | Concepts |
 |---|---|
-| [host/gradebook.cpp](host/gradebook.cpp) | `vector`, `array`, `copy`, `sort`, `accumulate`, min/max, `count_if`, `for_each` |
+| [host/gradebook.cpp](host/gradebook.cpp) | `vector`, `array`, `copy`, `nth_element`, `sort`, `accumulate`, `transform_reduce`, min/max, `count_if`, `for_each` |
 | [host/playlist.cpp](host/playlist.cpp) | `list`, `string`, insert/erase, `reverse` |
 | [host/warehouse.cpp](host/warehouse.cpp) | `forward_list`, `insert_after`/`erase_after`, `remove`, `find` |
 | [host/printer_queue.cpp](host/printer_queue.cpp) | `deque`, front/back insertion, FIFO removal |
@@ -32,11 +32,18 @@ Every source file is under 100 lines.
 
 | Example | Concepts |
 |---|---|
-| [host/sieve.cpp](host/sieve.cpp) | bit-packed `vector<bool>`, `iota`, `remove_if`, Eratosthenes sieve |
+| [host/sieve.cpp](host/sieve.cpp) | bit-packed `vector<bool>`, `iota`, `erase_if`, Eratosthenes sieve |
 | [host/attendance.cpp](host/attendance.cpp) | fixed-size `bitset`, `array` |
 | [host/command_parser.cpp](host/command_parser.cpp) | `string_view`, `string`, `unordered_multiset` duplicate counts |
 | [host/bracket_check.cpp](host/bracket_check.cpp) | `stack`, `string_view` |
 | [host/priority_tasks.cpp](host/priority_tasks.cpp) | `priority_queue` with a user-defined ordering |
+
+## Ranges, variants, and parsing (host)
+
+| Example | Concepts |
+|---|---|
+| [host/ranges_report.cpp](host/ranges_report.cpp) | lazy `views::filter`, `take`, `drop`, `reverse`; range concepts |
+| [host/typed_options.cpp](host/typed_options.cpp) | `variant`, integer `from_chars`/`to_chars`, `string_view`, `visit` |
 
 ## Device examples
 
@@ -59,6 +66,7 @@ Every source file is under 100 lines.
 | Example | Concepts |
 |---|---|
 | [device/concurrent_push_back.cu](device/concurrent_push_back.cu) | 4×256 CUDA threads call `push_back` concurrently through the launch helper; the host sorts and verifies `0..1023` |
+| [device/score_filters.cu](device/score_filters.cu) | block-policy `remove_copy`, `partition_copy`, and `reverse_copy` with `device_scratch` |
 
 **Pinned-stack caveat:** the pinned-stack example keeps the vector object on
 the CUDA-mapped host stack but passes only its managed element pointers to the
@@ -69,7 +77,8 @@ storage remains in managed memory. Do not use the pinned stack for large or
 frequently accessed objects.
 
 The host examples use the host algorithm and numeric facilities from
-`<cu_stl/algorithm>` and `<cu_stl/numeric>`. Device examples use explicit
+`<cu_stl/algorithm>` and `<cu_stl/numeric>`, plus the ranges, variant, and
+integer `charconv` facilities where useful. Device examples use explicit
 device policies and cooperative scopes. The four `gradebook_*` files are the
 device-parallel port of the host `gradebook` workload: all process 65,536
 scores with per-cohort totals, best/lowest scores, pass counts, and sorted

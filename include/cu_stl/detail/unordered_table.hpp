@@ -59,23 +59,25 @@ namespace cu_stl
       }
     };
 
+    template<class Value>
+    struct unordered_node : cu_managed::Object
+    {
+      template<class... Args>
+      __host__ __device__ explicit unordered_node(Args&&... args)
+          : cu_managed::Object(),
+            value(cu_stl::detail::forward<Args>(args)...)
+      {
+      }
+
+      Value value;
+      unordered_node* next = nullptr;
+    };
+
     template<class Value, class Key, class Hash, class KeyEqual, bool Multi>
     class unordered_table : public cu_managed::Object
     {
     private:
-      struct node : cu_managed::Object
-      {
-        template<class... Args>
-        __host__ __device__ explicit node(Args&&... args)
-            : cu_managed::Object(),
-              value(cu_stl::detail::forward<Args>(args)...)
-        {
-        }
-
-        Value value;
-        node* next = nullptr;
-      };
-
+      using node = unordered_node<Value>;
       using node_pointer = node*;
       using const_node_pointer = const node*;
 
@@ -194,8 +196,88 @@ namespace cu_stl
         size_type bucket_ = 0;
       };
 
+      template<bool IsConst>
+      class basic_local_iterator
+      {
+      public:
+        using iterator_category = cu_stl::forward_iterator_tag;
+        using value_type = Value;
+        using difference_type = std::ptrdiff_t;
+        using pointer =
+            typename conditional<IsConst, const Value*, Value*>::type;
+        using reference =
+            typename conditional<IsConst, const Value&, Value&>::type;
+
+        __host__ __device__ basic_local_iterator() noexcept {}
+
+        template<bool OtherConst,
+                 enable_if_t<IsConst && !OtherConst, int> = 0>
+        __host__ __device__ basic_local_iterator(
+            const basic_local_iterator<OtherConst>& other) noexcept
+            : node_(other.node_), owner_(other.owner_)
+        {
+        }
+
+        __host__ __device__ reference operator*() const noexcept
+        {
+          return node_->value;
+        }
+
+        __host__ __device__ pointer operator->() const noexcept
+        {
+          return &node_->value;
+        }
+
+        __host__ __device__ basic_local_iterator& operator++() noexcept
+        {
+          if(node_ != nullptr)
+            node_ = node_->next;
+          return *this;
+        }
+
+        __host__ __device__ basic_local_iterator operator++(int) noexcept
+        {
+          basic_local_iterator copy(*this);
+          ++(*this);
+          return copy;
+        }
+
+        template<bool OtherConst>
+        __host__ __device__ bool operator==(
+            const basic_local_iterator<OtherConst>& other) const noexcept
+        {
+          return node_ == other.node_ && owner_ == other.owner_;
+        }
+
+        template<bool OtherConst>
+        __host__ __device__ bool operator!=(
+            const basic_local_iterator<OtherConst>& other) const noexcept
+        {
+          return !(*this == other);
+        }
+
+      private:
+        using node_pointer_type =
+            typename conditional<IsConst, const node*, node*>::type;
+
+        template<bool>
+        friend class basic_local_iterator;
+        friend class unordered_table;
+
+        __host__ __device__ basic_local_iterator(
+            node_pointer_type node, const unordered_table* owner) noexcept
+            : node_(node), owner_(owner)
+        {
+        }
+
+        node_pointer_type node_ = nullptr;
+        const unordered_table* owner_ = nullptr;
+      };
+
       using iterator = basic_iterator<false>;
       using const_iterator = basic_iterator<true>;
+      using local_iterator = basic_local_iterator<false>;
+      using const_local_iterator = basic_local_iterator<true>;
 
     private:
       static_assert(cu_managed::is_heap_aligned_v<node>,
@@ -382,6 +464,49 @@ namespace cu_stl
         return end();
       }
 
+      __host__ __device__ local_iterator begin(size_type bucket_index) noexcept
+      {
+        detail::system_lock_guard guard(mutex_);
+        return local_begin_unlocked(bucket_index);
+      }
+
+      __host__ __device__ const_local_iterator begin(
+          size_type bucket_index) const noexcept
+      {
+        detail::system_lock_guard guard(mutex_);
+        return local_begin_unlocked(bucket_index);
+      }
+
+      __host__ __device__ local_iterator end(size_type bucket_index) noexcept
+      {
+        (void)bucket_index;
+        detail::system_lock_guard guard(mutex_);
+        return local_iterator(nullptr, this);
+      }
+
+      __host__ __device__ const_local_iterator end(
+          size_type bucket_index) const noexcept
+      {
+        (void)bucket_index;
+        detail::system_lock_guard guard(mutex_);
+        return const_local_iterator(nullptr, this);
+      }
+
+      __host__ __device__ const_local_iterator cbegin(
+          size_type bucket_index) const noexcept
+      {
+        detail::system_lock_guard guard(mutex_);
+        return local_begin_unlocked(bucket_index);
+      }
+
+      __host__ __device__ const_local_iterator cend(
+          size_type bucket_index) const noexcept
+      {
+        (void)bucket_index;
+        detail::system_lock_guard guard(mutex_);
+        return const_local_iterator(nullptr, this);
+      }
+
       __host__ __device__ void clear() noexcept
       {
         detail::system_lock_guard guard(mutex_);
@@ -419,6 +544,32 @@ namespace cu_stl
       {
         detail::system_lock_guard guard(mutex_);
         return bucket_count_;
+      }
+
+      __host__ __device__ size_type bucket(const key_type& key) const
+      {
+        detail::system_lock_guard guard(mutex_);
+        if(bucket_count_ == 0)
+          return 0;
+        return hash_(key) % bucket_count_;
+      }
+
+      __host__ __device__ size_type bucket_size(
+          size_type bucket_index) const
+      {
+        detail::system_lock_guard guard(mutex_);
+        if(buckets_ == nullptr || bucket_index >= bucket_count_)
+          return 0;
+        size_type count = 0;
+        for(node* current = buckets_[bucket_index]; current != nullptr;
+            current = current->next)
+          ++count;
+        return count;
+      }
+
+      __host__ __device__ size_type max_bucket_count() const noexcept
+      {
+        return max_size();
       }
 
       __host__ __device__ void rehash(size_type count)
@@ -605,6 +756,22 @@ namespace cu_stl
       __host__ __device__ const_iterator end_unlocked() const noexcept
       {
         return const_iterator(nullptr, this, bucket_count_);
+      }
+
+      __host__ __device__ local_iterator local_begin_unlocked(
+          size_type bucket_index) noexcept
+      {
+        if(buckets_ == nullptr || bucket_index >= bucket_count_)
+          return local_iterator(nullptr, this);
+        return local_iterator(buckets_[bucket_index], this);
+      }
+
+      __host__ __device__ const_local_iterator local_begin_unlocked(
+          size_type bucket_index) const noexcept
+      {
+        if(buckets_ == nullptr || bucket_index >= bucket_count_)
+          return const_local_iterator(nullptr, this);
+        return const_local_iterator(buckets_[bucket_index], this);
       }
 
       __host__ __device__ cu_stl::pair<iterator, bool> insert_unique(

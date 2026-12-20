@@ -516,7 +516,31 @@ TEST(Algorithm, MissingSecondAlgorithms)
   cu_stl::nth_element(
       nth_values, nth_values + 2, nth_values + 5);
   EXPECT_EQ(nth_values[2], 3);
-  EXPECT_TRUE(cu_stl::is_sorted(nth_values, nth_values + 5));
+  for(int index = 0; index < 2; ++index)
+    EXPECT_LE(nth_values[index], nth_values[2]);
+  for(int index = 3; index < 5; ++index)
+    EXPECT_GE(nth_values[index], nth_values[2]);
+
+  int nth_duplicates[] = {3, 1, 2, 3, 1, 2, 3};
+  cu_stl::nth_element(
+      nth_duplicates, nth_duplicates + 3, nth_duplicates + 7);
+  EXPECT_EQ(nth_duplicates[3], 2);
+  for(int index = 0; index < 3; ++index)
+    EXPECT_LE(nth_duplicates[index], nth_duplicates[3]);
+  for(int index = 4; index < 7; ++index)
+    EXPECT_GE(nth_duplicates[index], nth_duplicates[3]);
+
+  int nth_first[] = {4, 2, 3, 1};
+  cu_stl::nth_element(nth_first, nth_first, nth_first + 4);
+  EXPECT_EQ(nth_first[0], 1);
+  for(int index = 1; index < 4; ++index)
+    EXPECT_GE(nth_first[index], nth_first[0]);
+
+  int nth_last[] = {3, 1, 2};
+  cu_stl::nth_element(nth_last, nth_last + 3, nth_last + 3);
+  EXPECT_EQ(nth_last[0], 3);
+  EXPECT_EQ(nth_last[1], 1);
+  EXPECT_EQ(nth_last[2], 2);
 }
 
 
@@ -591,4 +615,175 @@ TEST(Algorithm, MissingMergeSetAndPermutationAlgorithms)
   const int expected_shuffled[] = {1, 2, 3, 4, 5};
   for(int index = 0; index < 5; ++index)
     EXPECT_EQ(shuffled[index], expected_shuffled[index]);
+}
+
+
+TEST(Algorithm, MissingClassicAlgorithms)
+{
+  int shifted_left[] = {1, 2, 3, 4, 5};
+  auto left_end = cu_stl::shift_left(shifted_left, shifted_left + 5, 2);
+  EXPECT_EQ(left_end, shifted_left + 3);
+  EXPECT_EQ(shifted_left[0], 3);
+  EXPECT_EQ(shifted_left[1], 4);
+  EXPECT_EQ(shifted_left[2], 5);
+
+  int shifted_right[] = {1, 2, 3, 4, 5};
+  auto right_begin = cu_stl::shift_right(shifted_right, shifted_right + 5, 2);
+  EXPECT_EQ(right_begin, shifted_right + 2);
+  EXPECT_EQ(shifted_right[2], 1);
+  EXPECT_EQ(shifted_right[3], 2);
+  EXPECT_EQ(shifted_right[4], 3);
+
+  int permutation_a[] = {1, 2, 3, 4};
+  int permutation_b[] = {4, 2, 1, 3};
+  int permutation_c[] = {1, 2, 3, 3};
+  EXPECT_TRUE(cu_stl::is_permutation(permutation_a, permutation_a + 4,
+                                     permutation_b, permutation_b + 4));
+  EXPECT_FALSE(cu_stl::is_permutation(permutation_a, permutation_a + 4,
+                                      permutation_c, permutation_c + 4));
+  EXPECT_TRUE(cu_stl::is_permutation(permutation_a, permutation_a + 4,
+                                     permutation_b));
+  EXPECT_FALSE(cu_stl::is_permutation(permutation_a, permutation_a + 4,
+                                      permutation_c));
+
+  int lex_a[] = {1, 2, 3};
+  int lex_b[] = {1, 2, 4};
+  EXPECT_TRUE(cu_stl::lexicographical_compare(lex_a, lex_a + 3, lex_b,
+                                               lex_b + 3));
+  EXPECT_FALSE(cu_stl::lexicographical_compare(lex_b, lex_b + 3, lex_a,
+                                                lex_a + 3));
+  EXPECT_TRUE(cu_stl::lexicographical_compare(lex_a, lex_a + 2, lex_b,
+                                               lex_b + 3));
+
+  int partition_input[] = {1, 2, 3, 4, 5};
+  int partition_true[3] = {0, 0, 0};
+  int partition_false[3] = {0, 0, 0};
+  auto partition_result = cu_stl::partition_copy(
+      partition_input, partition_input + 5, partition_true, partition_false,
+      [](int value) { return value % 2 == 0; });
+  EXPECT_EQ(partition_result.first, partition_true + 2);
+  EXPECT_EQ(partition_result.second, partition_false + 3);
+  EXPECT_EQ(partition_true[0], 2);
+  EXPECT_EQ(partition_true[1], 4);
+  EXPECT_EQ(partition_false[0], 1);
+  EXPECT_EQ(partition_false[2], 5);
+
+  int partitioned[] = {2, 4, 1, 3};
+  int not_partitioned[] = {2, 1, 4};
+  EXPECT_TRUE(cu_stl::is_partitioned(
+      partitioned, partitioned + 4, [](int value) { return value % 2 == 0; }));
+  EXPECT_FALSE(cu_stl::is_partitioned(
+      not_partitioned, not_partitioned + 3,
+      [](int value) { return value % 2 == 0; }));
+
+  int swap_a[] = {1, 2, 3};
+  int swap_b[] = {4, 5, 6};
+  auto swap_end = cu_stl::swap_ranges(swap_a, swap_a + 3, swap_b);
+  EXPECT_EQ(swap_end, swap_b + 3);
+  EXPECT_EQ(swap_a[0], 4);
+  EXPECT_EQ(swap_a[2], 6);
+  EXPECT_EQ(swap_b[0], 1);
+  EXPECT_EQ(swap_b[2], 3);
+
+  int population[] = {1, 2, 3, 4, 5};
+  int sample_values[3] = {0, 0, 0};
+  std::mt19937 generator(1234);
+  auto sample_end =
+      cu_stl::sample(population, population + 5, sample_values, 3, generator);
+  EXPECT_EQ(sample_end, sample_values + 3);
+  for(int value : sample_values)
+  {
+    EXPECT_GE(value, 1);
+    EXPECT_LE(value, 5);
+  }
+  cu_stl::sort(sample_values, sample_values + 3);
+  EXPECT_LT(sample_values[0], sample_values[1]);
+  EXPECT_LT(sample_values[1], sample_values[2]);
+
+  int remove_source[] = {1, 2, 1, 3};
+  int remove_result[4] = {0, 0, 0, 0};
+  auto remove_end = cu_stl::remove_copy(
+      remove_source, remove_source + 4, remove_result, 1);
+  EXPECT_EQ(remove_end, remove_result + 2);
+  EXPECT_EQ(remove_result[0], 2);
+  EXPECT_EQ(remove_result[1], 3);
+
+  int remove_if_result[4] = {0, 0, 0, 0};
+  auto remove_if_end = cu_stl::remove_copy_if(
+      remove_source, remove_source + 4, remove_if_result,
+      [](int value) { return value == 1; });
+  EXPECT_EQ(remove_if_end, remove_if_result + 2);
+  EXPECT_EQ(remove_if_result[0], 2);
+  EXPECT_EQ(remove_if_result[1], 3);
+
+  int replace_result[4] = {0, 0, 0, 0};
+  auto replace_end = cu_stl::replace_copy(
+      remove_source, remove_source + 4, replace_result, 1, 9);
+  EXPECT_EQ(replace_end, replace_result + 4);
+  EXPECT_EQ(replace_result[0], 9);
+  EXPECT_EQ(replace_result[1], 2);
+  EXPECT_EQ(replace_result[2], 9);
+  EXPECT_EQ(replace_result[3], 3);
+
+  int replace_if_result[4] = {0, 0, 0, 0};
+  auto replace_if_end = cu_stl::replace_copy_if(
+      remove_source, remove_source + 4, replace_if_result,
+      [](int value) { return value == 1; }, 9);
+  EXPECT_EQ(replace_if_end, replace_if_result + 4);
+  EXPECT_EQ(replace_if_result[0], 9);
+  EXPECT_EQ(replace_if_result[2], 9);
+
+  int reverse_result[4] = {0, 0, 0, 0};
+  auto reverse_end =
+      cu_stl::reverse_copy(remove_source, remove_source + 4, reverse_result);
+  EXPECT_EQ(reverse_end, reverse_result + 4);
+  EXPECT_EQ(reverse_result[0], 3);
+  EXPECT_EQ(reverse_result[1], 1);
+  EXPECT_EQ(reverse_result[2], 2);
+  EXPECT_EQ(reverse_result[3], 1);
+}
+
+
+TEST(Algorithm, TransformNumericOperations)
+{
+  int values[] = {1, 2, 3};
+  int second[] = {4, 5, 6};
+  EXPECT_EQ(cu_stl::transform_reduce(
+                values, values + 3, 10,
+                [](int total, int value) { return total + value; },
+                [](int value) { return value * 2; }),
+            22);
+  EXPECT_EQ(cu_stl::transform_reduce(
+                values, values + 3, second, 0,
+                [](int total, int value) { return total + value; },
+                [](int lhs, int rhs) { return lhs * rhs; }),
+            32);
+  EXPECT_EQ(cu_stl::transform_reduce(values, values + 3, second, 0), 32);
+
+  int inclusive[3] = {};
+  cu_stl::transform_inclusive_scan(
+      values, values + 3, inclusive,
+      [](int total, int value) { return total + value; },
+      [](int value) { return value * 2; });
+  EXPECT_EQ(inclusive[0], 2);
+  EXPECT_EQ(inclusive[1], 6);
+  EXPECT_EQ(inclusive[2], 12);
+
+  int inclusive_init[3] = {};
+  cu_stl::transform_inclusive_scan(
+      values, values + 3, inclusive_init,
+      [](int total, int value) { return total + value; },
+      [](int value) { return value * 2; }, 10);
+  EXPECT_EQ(inclusive_init[0], 12);
+  EXPECT_EQ(inclusive_init[1], 16);
+  EXPECT_EQ(inclusive_init[2], 22);
+
+  int exclusive[3] = {};
+  cu_stl::transform_exclusive_scan(
+      values, values + 3, exclusive, 10,
+      [](int total, int value) { return total + value; },
+      [](int value) { return value * 2; });
+  EXPECT_EQ(exclusive[0], 10);
+  EXPECT_EQ(exclusive[1], 12);
+  EXPECT_EQ(exclusive[2], 16);
 }

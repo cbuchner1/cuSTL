@@ -1205,6 +1205,49 @@ TEST(HostContainers, ListAndForwardListAlgorithms)
   forward_left.merge(forward_right);
   check(forward_left, expected_merged, 6);
   EXPECT_TRUE(forward_right.empty());
+
+  using stable_item = cu_stl::pair<int, int>;
+  cu_stl::list<stable_item> stable_list;
+  for(int index = 0; index < 64; ++index)
+    stable_list.push_back(stable_item{index % 8, index});
+  stable_list.sort([](const stable_item& lhs, const stable_item& rhs) {
+    return lhs.first < rhs.first;
+  });
+  int stable_key = 0;
+  int stable_order = 0;
+  for(const stable_item& item : stable_list)
+  {
+    EXPECT_EQ(item.first, stable_key);
+    EXPECT_EQ(item.second, stable_order);
+    stable_order += 8;
+    if(stable_order >= 64)
+    {
+      stable_order = stable_key + 1;
+      ++stable_key;
+    }
+  }
+  EXPECT_EQ(stable_key, 8);
+
+  cu_stl::forward_list<stable_item> stable_forward;
+  for(int index = 63; index >= 0; --index)
+    stable_forward.push_front(stable_item{index % 8, index});
+  stable_forward.sort([](const stable_item& lhs, const stable_item& rhs) {
+    return lhs.first < rhs.first;
+  });
+  stable_key = 0;
+  stable_order = 0;
+  for(const stable_item& item : stable_forward)
+  {
+    EXPECT_EQ(item.first, stable_key);
+    EXPECT_EQ(item.second, stable_order);
+    stable_order += 8;
+    if(stable_order >= 64)
+    {
+      stable_order = stable_key + 1;
+      ++stable_key;
+    }
+  }
+  EXPECT_EQ(stable_key, 8);
 }
 
 
@@ -1540,4 +1583,131 @@ TEST(HostContainers, MultiNodeHandles)
       unordered_multiset_values.insert(cu_stl::move(unordered_multiset_handle));
   EXPECT_EQ(*unordered_multiset_inserted, 1);
   EXPECT_EQ(unordered_multiset_values.size(), 2U);
+}
+
+
+TEST(HostContainers, MutableNodeHandleKeys)
+{
+  cu_stl::map<int, int> map_values;
+  map_values.emplace(1, 10);
+  auto map_handle = map_values.extract(1);
+  ASSERT_FALSE(map_handle.empty());
+  map_handle.key() = 3;
+  map_handle.mapped() = 30;
+  auto map_inserted = map_values.insert(cu_stl::move(map_handle));
+  EXPECT_TRUE(map_inserted.inserted);
+  EXPECT_EQ(map_inserted.position->first, 3);
+  EXPECT_EQ(map_values.at(3), 30);
+  EXPECT_EQ(map_values.count(1), 0U);
+
+  cu_stl::map<int, int> duplicate_map;
+  duplicate_map.emplace(1, 10);
+  duplicate_map.emplace(2, 20);
+  auto duplicate_handle = duplicate_map.extract(1);
+  ASSERT_FALSE(duplicate_handle.empty());
+  duplicate_handle.key() = 2;
+  auto duplicate_inserted =
+      duplicate_map.insert(cu_stl::move(duplicate_handle));
+  EXPECT_FALSE(duplicate_inserted.inserted);
+  EXPECT_EQ(duplicate_inserted.node.key(), 2);
+  EXPECT_EQ(duplicate_map.size(), 1U);
+
+  cu_stl::multimap<int, int> multimap_values;
+  multimap_values.emplace(1, 10);
+  auto multimap_handle = multimap_values.extract(1);
+  ASSERT_FALSE(multimap_handle.empty());
+  multimap_handle.key() = 4;
+  multimap_handle.mapped() = 40;
+  auto multimap_inserted =
+      multimap_values.insert(cu_stl::move(multimap_handle));
+  EXPECT_EQ(multimap_inserted->first, 4);
+  EXPECT_EQ(multimap_inserted->second, 40);
+
+  cu_stl::unordered_map<int, int> unordered_map_values;
+  unordered_map_values.emplace(1, 10);
+  auto unordered_map_handle = unordered_map_values.extract(1);
+  ASSERT_FALSE(unordered_map_handle.empty());
+  unordered_map_handle.key() = 5;
+  unordered_map_handle.mapped() = 50;
+  auto unordered_map_inserted =
+      unordered_map_values.insert(cu_stl::move(unordered_map_handle));
+  EXPECT_TRUE(unordered_map_inserted.inserted);
+  EXPECT_EQ(unordered_map_inserted.position->first, 5);
+  EXPECT_EQ(unordered_map_values.at(5), 50);
+  EXPECT_EQ(unordered_map_values.count(1), 0U);
+
+  cu_stl::unordered_multimap<int, int> unordered_multimap_values;
+  unordered_multimap_values.emplace(1, 10);
+  auto unordered_multimap_handle = unordered_multimap_values.extract(1);
+  ASSERT_FALSE(unordered_multimap_handle.empty());
+  unordered_multimap_handle.key() = 6;
+  unordered_multimap_handle.mapped() = 60;
+  auto unordered_multimap_inserted = unordered_multimap_values.insert(
+      cu_stl::move(unordered_multimap_handle));
+  EXPECT_EQ(unordered_multimap_inserted->first, 6);
+  EXPECT_EQ(unordered_multimap_inserted->second, 60);
+}
+
+TEST(HostContainers, FreeEraseOperations)
+{
+  cu_stl::vector<int> vector_values{1, 2, 1, 3, 1};
+  EXPECT_EQ(cu_stl::erase(vector_values, 1), 3U);
+  EXPECT_TRUE(vector_values == cu_stl::vector<int>({2, 3}));
+  EXPECT_EQ(cu_stl::erase_if(vector_values,
+                            [](int value) { return value % 2 == 0; }),
+            1U);
+  EXPECT_EQ(vector_values.size(), 1U);
+  EXPECT_EQ(vector_values.front(), 3);
+
+  cu_stl::deque<int> deque_values;
+  deque_values.push_back(1);
+  deque_values.push_back(2);
+  deque_values.push_back(1);
+  EXPECT_EQ(cu_stl::erase(deque_values, 1), 2U);
+  EXPECT_EQ(deque_values.size(), 1U);
+  EXPECT_EQ(deque_values.front(), 2);
+
+  cu_stl::list<int> list_values;
+  list_values.push_back(1);
+  list_values.push_back(2);
+  list_values.push_back(1);
+  EXPECT_EQ(cu_stl::erase(list_values, 1), 2U);
+  EXPECT_EQ(list_values.size(), 1U);
+  EXPECT_EQ(list_values.front(), 2);
+  EXPECT_EQ(cu_stl::erase_if(list_values,
+                            [](int value) { return value == 2; }),
+            1U);
+  EXPECT_TRUE(list_values.empty());
+
+  cu_stl::forward_list<int> forward_values;
+  forward_values.push_front(1);
+  forward_values.push_front(2);
+  forward_values.push_front(1);
+  EXPECT_EQ(cu_stl::erase(forward_values, 1), 2U);
+  EXPECT_EQ(forward_values.size(), 1U);
+  EXPECT_EQ(forward_values.front(), 2);
+  EXPECT_EQ(cu_stl::erase_if(forward_values,
+                            [](int value) { return value == 2; }),
+            1U);
+  EXPECT_TRUE(forward_values.empty());
+
+  cu_stl::string text("abracadabra");
+  EXPECT_EQ(cu_stl::erase(text, 'a'), 5U);
+  EXPECT_EQ(text, cu_stl::string("brcdbr"));
+  EXPECT_EQ(cu_stl::erase_if(text,
+                             [](char character) { return character == 'r'; }),
+            2U);
+  EXPECT_EQ(text, cu_stl::string("bcdb"));
+
+  cu_stl::string repeated("aaaa");
+  EXPECT_EQ(cu_stl::erase(repeated, cu_stl::string("aa")), 2U);
+  EXPECT_TRUE(repeated.empty());
+
+  cu_stl::vector<bool> bool_values{true, false, true, false};
+  EXPECT_EQ(cu_stl::erase(bool_values, false), 2U);
+  EXPECT_EQ(bool_values.size(), 2U);
+  EXPECT_EQ(cu_stl::erase_if(bool_values,
+                             [](bool value) { return value; }),
+            2U);
+  EXPECT_TRUE(bool_values.empty());
 }

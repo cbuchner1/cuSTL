@@ -62,6 +62,57 @@ namespace cu_stl
       }
       return result;
     }
+
+    template<class InputIt, class OutputIt, class Operation, class Transform>
+    __host__ OutputIt transform_inclusive_scan_no_init_host(
+        InputIt first, InputIt last, OutputIt result, Operation operation,
+        Transform transform)
+    {
+      if(first == last)
+        return result;
+      auto running = transform(*first);
+      *result = running;
+      ++result;
+      for(++first; first != last; ++first)
+      {
+        running = operation(running, transform(*first));
+        *result = running;
+        ++result;
+      }
+      return result;
+    }
+
+    template<class InputIt, class OutputIt, class Operation, class Transform,
+             class T>
+    __host__ OutputIt transform_inclusive_scan_init_host(
+        InputIt first, InputIt last, OutputIt result, Operation operation,
+        Transform transform, T initial)
+    {
+      T running = initial;
+      for(; first != last; ++first)
+      {
+        running = operation(running, transform(*first));
+        *result = running;
+        ++result;
+      }
+      return result;
+    }
+
+    template<class InputIt, class OutputIt, class T, class Operation,
+             class Transform>
+    __host__ OutputIt transform_exclusive_scan_host(
+        InputIt first, InputIt last, OutputIt result, T initial,
+        Operation operation, Transform transform)
+    {
+      T running = initial;
+      for(; first != last; ++first)
+      {
+        *result = running;
+        ++result;
+        running = operation(running, transform(*first));
+      }
+      return result;
+    }
   } // namespace detail
   /** \defgroup cu_stl_numeric Numeric algorithms
    * \brief Numeric algorithm subset.
@@ -188,6 +239,40 @@ namespace cu_stl
     return reduce(first, last, value_type{});
   }
 
+  /** \brief Transform and reduce one range into an initial value. */
+  template<class InputIt, class T, class BinaryOperation,
+           class UnaryOperation>
+  __host__ T transform_reduce(InputIt first, InputIt last, T initial,
+                              BinaryOperation operation,
+                              UnaryOperation transform)
+  {
+    for(; first != last; ++first)
+      initial = operation(initial, transform(*first));
+    return initial;
+  }
+
+  /** \brief Transform and reduce two ranges into an initial value. */
+  template<class InputIt1, class InputIt2, class T, class BinaryOperation1,
+           class BinaryOperation2>
+  __host__ T transform_reduce(InputIt1 first1, InputIt1 last1,
+                              InputIt2 first2, T initial,
+                              BinaryOperation1 operation1,
+                              BinaryOperation2 operation2)
+  {
+    for(; first1 != last1; ++first1, ++first2)
+      initial = operation1(initial, operation2(*first1, *first2));
+    return initial;
+  }
+
+  /** \brief Transform two ranges and reduce with plus and multiplies. */
+  template<class InputIt1, class InputIt2, class T>
+  __host__ T transform_reduce(InputIt1 first1, InputIt1 last1,
+                              InputIt2 first2, T initial)
+  {
+    return transform_reduce(first1, last1, first2, initial, plus<T>(),
+                            multiplies<T>());
+  }
+
   /** \brief Write the inclusive prefix scan using `+`. */
   template<class InputIt, class OutputIt>
   __host__ OutputIt inclusive_scan(InputIt first, InputIt last,
@@ -235,6 +320,43 @@ namespace cu_stl
   {
     return detail::exclusive_scan_host(
         first, last, result, operation, initial);
+  }
+
+  /** \brief Transform and inclusively scan a range. */
+  template<class InputIt, class OutputIt, class BinaryOperation,
+           class UnaryOperation>
+  __host__ OutputIt transform_inclusive_scan(InputIt first, InputIt last,
+                                             OutputIt result,
+                                             BinaryOperation operation,
+                                             UnaryOperation transform)
+  {
+    return detail::transform_inclusive_scan_no_init_host(
+        first, last, result, operation, transform);
+  }
+
+  /** \brief Transform and inclusively scan with an initial value. */
+  template<class InputIt, class OutputIt, class BinaryOperation,
+           class UnaryOperation, class T>
+  __host__ OutputIt transform_inclusive_scan(InputIt first, InputIt last,
+                                             OutputIt result,
+                                             BinaryOperation operation,
+                                             UnaryOperation transform,
+                                             T initial)
+  {
+    return detail::transform_inclusive_scan_init_host(
+        first, last, result, operation, transform, initial);
+  }
+
+  /** \brief Transform and exclusively scan with an initial value. */
+  template<class InputIt, class OutputIt, class T, class BinaryOperation,
+           class UnaryOperation>
+  __host__ OutputIt transform_exclusive_scan(InputIt first, InputIt last,
+                                             OutputIt result, T initial,
+                                             BinaryOperation operation,
+                                             UnaryOperation transform)
+  {
+    return detail::transform_exclusive_scan_host(
+        first, last, result, initial, operation, transform);
   }
 
   /** \brief Assign consecutive values to a range. */
@@ -301,6 +423,46 @@ namespace cu_stl
     return reduce(policy, first, last, value_type{});
   }
 
+  /** \brief Transform and reduce a range across a device group. */
+  template<class Policy, class ForwardIt, class T, class BinaryOperation,
+           class UnaryOperation,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ T transform_reduce(const Policy& policy, ForwardIt first,
+                                ForwardIt last, T initial,
+                                BinaryOperation operation,
+                                UnaryOperation transform)
+  {
+    return detail::device_transform_reduce_values(
+        policy, first, last, initial, transform, operation);
+  }
+
+  /** \brief Transform two ranges and reduce across a device group. */
+  template<class Policy, class ForwardIt1, class ForwardIt2, class T,
+           class BinaryOperation1, class BinaryOperation2,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ T transform_reduce(const Policy& policy, ForwardIt1 first1,
+                                ForwardIt1 last1, ForwardIt2 first2, T initial,
+                                BinaryOperation1 operation1,
+                                BinaryOperation2 operation2)
+  {
+    return detail::device_transform_reduce_binary(
+        policy, first1, last1, first2, initial, operation2, operation1);
+  }
+
+  /** \brief Transform two ranges and reduce with plus and multiplies. */
+  template<class Policy, class ForwardIt1, class ForwardIt2, class T,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ T transform_reduce(const Policy& policy, ForwardIt1 first1,
+                                ForwardIt1 last1, ForwardIt2 first2, T initial)
+  {
+    return detail::device_transform_reduce_binary(
+        policy, first1, last1, first2, initial, cu_stl::multiplies<T>(),
+        cu_stl::plus<T>());
+  }
+
   /** \brief Write the inclusive prefix scan across a device group. */
   template<class Policy, class ForwardIt, class OutputIt,
            enable_if_t<detail::is_device_policy<
@@ -362,6 +524,45 @@ namespace cu_stl
   {
     return detail::device_scan_with_init<true>(
         policy, first, last, result, initial, operation);
+  }
+
+  /** \brief Transform and inclusively scan across a device group. */
+  template<class Policy, class ForwardIt, class OutputIt,
+           class BinaryOperation, class UnaryOperation,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ OutputIt transform_inclusive_scan(
+      const Policy& policy, ForwardIt first, ForwardIt last, OutputIt result,
+      BinaryOperation operation, UnaryOperation transform)
+  {
+    return detail::device_transform_inclusive_scan_no_init(
+        policy, first, last, result, operation, transform);
+  }
+
+  /** \brief Transform and inclusively scan with an initial value. */
+  template<class Policy, class ForwardIt, class OutputIt,
+           class BinaryOperation, class UnaryOperation, class T,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ OutputIt transform_inclusive_scan(
+      const Policy& policy, ForwardIt first, ForwardIt last, OutputIt result,
+      BinaryOperation operation, UnaryOperation transform, T initial)
+  {
+    return detail::device_transform_scan_with_init<false>(
+        policy, first, last, result, initial, operation, transform);
+  }
+
+  /** \brief Transform and exclusively scan across a device group. */
+  template<class Policy, class ForwardIt, class OutputIt, class T,
+           class BinaryOperation, class UnaryOperation,
+           enable_if_t<detail::is_device_policy<
+               remove_cvref_t<Policy>>::value, int> = 0>
+  __device__ OutputIt transform_exclusive_scan(
+      const Policy& policy, ForwardIt first, ForwardIt last, OutputIt result,
+      T initial, BinaryOperation operation, UnaryOperation transform)
+  {
+    return detail::device_transform_scan_with_init<true>(
+        policy, first, last, result, initial, operation, transform);
   }
 
   /** \brief Compute the inner product of two ranges. */

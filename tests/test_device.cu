@@ -8,9 +8,11 @@
 #include <cu_managed/host.hpp>
 
 #include <cu_stl/array>
+#include <cu_stl/charconv>
 #include <cu_stl/deque>
 #include <cu_stl/forward_list>
 #include <cu_stl/functional>
+#include <cu_stl/iterator>
 #include <cu_stl/list>
 #include <cu_stl/map>
 #include <cu_stl/priority_queue>
@@ -24,6 +26,8 @@
 #include <cu_stl/string_view>
 #include <cu_stl/unordered_map>
 #include <cu_stl/unordered_set>
+#include <cu_stl/utility>
+#include <cu_stl/variant>
 #include <cu_stl/vector>
 
 #include <gtest/gtest.h>
@@ -430,6 +434,138 @@ namespace
     results[5] = static_cast<int>(multimap_values.size());
   }
 
+  struct pair_first_less
+  {
+    __device__ bool operator()(const cu_stl::pair<int, int>& lhs,
+                               const cu_stl::pair<int, int>& rhs) const
+    {
+      return lhs.first < rhs.first;
+    }
+  };
+
+  struct variant_visitor
+  {
+    __device__ int operator()(int value) const { return value; }
+    __device__ int operator()(double value) const
+    {
+      return static_cast<int>(value * 10.0);
+    }
+  };
+
+  __global__ void variant_operations(int* results)
+  {
+    cu_stl::variant<int, double, cu_stl::monostate> value;
+    static_assert(cu_stl::variant_size_v<decltype(value)> == 3);
+    static_assert(cu_stl::is_same<
+                  cu_stl::variant_alternative_t<1, decltype(value)>,
+                  double>::value);
+    results[0] = static_cast<int>(value.index());
+    results[1] = cu_stl::get<int>(value);
+    value = 7;
+    results[2] = cu_stl::get<int>(value);
+    value = 2.5;
+    results[3] = static_cast<int>(value.index());
+    results[4] = static_cast<int>(cu_stl::get<double>(value) * 2.0);
+    results[5] = cu_stl::get_if<int>(&value) == nullptr ? 1 : 0;
+    results[6] = cu_stl::get_if<double>(&value) != nullptr ? 1 : 0;
+
+    cu_stl::variant<int, double> other(cu_stl::in_place_index<1>, 3.5);
+    results[7] = static_cast<int>(cu_stl::get<1>(other) * 2.0);
+    other.emplace<0>(9);
+    results[8] = cu_stl::get<0>(other);
+    other.emplace<double>(4.5);
+    results[9] = static_cast<int>(cu_stl::get<double>(other) * 2.0);
+
+    cu_stl::variant<int, double> copied(other);
+    results[10] = static_cast<int>(cu_stl::get<double>(copied) * 2.0);
+    cu_stl::variant<int, double> assigned;
+    assigned = copied;
+    results[11] = static_cast<int>(assigned.index());
+    cu_stl::variant<int, double> moved(cu_stl::move(assigned));
+    results[12] = static_cast<int>(cu_stl::get<double>(moved) * 2.0);
+
+    cu_stl::variant<int, double> swapped;
+    swapped.emplace<int>(10);
+    moved.swap(swapped);
+    results[13] = cu_stl::get<int>(moved);
+    results[14] = static_cast<int>(cu_stl::get<double>(swapped) * 2.0);
+    results[15] = cu_stl::visit(variant_visitor{}, moved);
+    const auto& const_swapped = swapped;
+    results[16] = cu_stl::visit(variant_visitor{}, const_swapped);
+
+    cu_stl::variant<cu_stl::monostate, int> monostate_first;
+    results[17] =
+        cu_stl::holds_alternative<cu_stl::monostate>(monostate_first) ? 1 : 0;
+    monostate_first = 42;
+    results[18] = cu_stl::get<int>(monostate_first);
+
+    cu_stl::variant<int, cu_stl::string> text_value(
+        cu_stl::in_place_type<cu_stl::string>, "hello");
+    results[19] = static_cast<int>(
+        cu_stl::get<cu_stl::string>(text_value).size());
+    text_value = 7;
+    results[20] = cu_stl::get<int>(text_value);
+    text_value.emplace<cu_stl::string>("world");
+    results[21] = static_cast<int>(
+        cu_stl::get<cu_stl::string>(text_value).size());
+    results[22] = cu_stl::get<cu_stl::string>(text_value)[0];
+  }
+
+  __global__ void mutable_node_handle_keys(int* results)
+  {
+    cu_stl::map<int, int> map_values;
+    map_values.emplace(1, 10);
+    auto map_handle = map_values.extract(1);
+    map_handle.key() = 3;
+    map_handle.mapped() = 30;
+    auto map_inserted = map_values.insert(cu_stl::move(map_handle));
+    results[0] = map_inserted.inserted ? 1 : 0;
+    results[1] = map_inserted.position->first;
+    results[2] = map_values.at(3);
+
+    cu_stl::map<int, int> duplicate_map;
+    duplicate_map.emplace(1, 10);
+    duplicate_map.emplace(2, 20);
+    auto duplicate_handle = duplicate_map.extract(1);
+    duplicate_handle.key() = 2;
+    auto duplicate_inserted =
+        duplicate_map.insert(cu_stl::move(duplicate_handle));
+    results[3] = duplicate_inserted.inserted ? 1 : 0;
+    results[4] = duplicate_inserted.node.key();
+    results[5] = static_cast<int>(duplicate_map.size());
+
+    cu_stl::multimap<int, int> multimap_values;
+    multimap_values.emplace(1, 10);
+    auto multimap_handle = multimap_values.extract(1);
+    multimap_handle.key() = 4;
+    multimap_handle.mapped() = 40;
+    auto multimap_inserted =
+        multimap_values.insert(cu_stl::move(multimap_handle));
+    results[6] = multimap_inserted->first;
+    results[7] = multimap_inserted->second;
+
+    cu_stl::unordered_map<int, int> unordered_map_values;
+    unordered_map_values.emplace(1, 10);
+    auto unordered_map_handle = unordered_map_values.extract(1);
+    unordered_map_handle.key() = 5;
+    unordered_map_handle.mapped() = 50;
+    auto unordered_map_inserted =
+        unordered_map_values.insert(cu_stl::move(unordered_map_handle));
+    results[8] = unordered_map_inserted.inserted ? 1 : 0;
+    results[9] = unordered_map_inserted.position->first;
+    results[10] = unordered_map_values.at(5);
+
+    cu_stl::unordered_multimap<int, int> unordered_multimap_values;
+    unordered_multimap_values.emplace(1, 10);
+    auto unordered_multimap_handle = unordered_multimap_values.extract(1);
+    unordered_multimap_handle.key() = 6;
+    unordered_multimap_handle.mapped() = 60;
+    auto unordered_multimap_inserted = unordered_multimap_values.insert(
+        cu_stl::move(unordered_multimap_handle));
+    results[11] = unordered_multimap_inserted->first;
+    results[12] = unordered_multimap_inserted->second;
+  }
+
   __global__ void list_member_algorithms(int* results)
   {
     cu_stl::list<int> values;
@@ -470,6 +606,28 @@ namespace
     descending.sort(cu_stl::greater<int>());
     results[10] = descending.front();
     results[11] = descending.back();
+
+    using stable_item = cu_stl::pair<int, int>;
+    cu_stl::list<stable_item> stable_list;
+    for(int index = 0; index < 64; ++index)
+      stable_list.push_back(stable_item{index % 8, index});
+    stable_list.sort(pair_first_less{});
+    int stable_key = 0;
+    int stable_order = 0;
+    bool stable_ok = true;
+    for(const stable_item& item : stable_list)
+    {
+      if(item.first != stable_key || item.second != stable_order)
+        stable_ok = false;
+      stable_order += 8;
+      if(stable_order >= 64)
+      {
+        stable_order = stable_key + 1;
+        ++stable_key;
+      }
+    }
+    results[12] = static_cast<int>(stable_list.size());
+    results[13] = stable_ok && stable_key == 8 ? 1 : 0;
   }
 
   __global__ void forward_list_member_algorithms(int* results)
@@ -502,6 +660,28 @@ namespace
     results[5] = static_cast<int>(left.size());
     results[6] = static_cast<int>(right.size());
     results[7] = left.front();
+
+    using stable_item = cu_stl::pair<int, int>;
+    cu_stl::forward_list<stable_item> stable_forward;
+    for(int index = 63; index >= 0; --index)
+      stable_forward.push_front(stable_item{index % 8, index});
+    stable_forward.sort(pair_first_less{});
+    int stable_key = 0;
+    int stable_order = 0;
+    bool stable_ok = true;
+    for(const stable_item& item : stable_forward)
+    {
+      if(item.first != stable_key || item.second != stable_order)
+        stable_ok = false;
+      stable_order += 8;
+      if(stable_order >= 64)
+      {
+        stable_order = stable_key + 1;
+        ++stable_key;
+      }
+    }
+    results[8] = static_cast<int>(stable_forward.size());
+    results[9] = stable_ok && stable_key == 8 ? 1 : 0;
   }
 
   __global__ void list_splice_algorithms(int* results)
@@ -802,6 +982,16 @@ namespace
   __global__ void ranges_operations(int* results)
   {
     int values[4] = {1, 2, 3, 4};
+    static_assert(cu_stl::ranges::range<int[4]>);
+    static_assert(cu_stl::ranges::sized_range<int[4]>);
+    static_assert(cu_stl::ranges::contiguous_range<int[4]>);
+    static_assert(cu_stl::ranges::view<decltype(
+                  cu_stl::ranges::views::all(values))>);
+    static_assert(cu_stl::ranges::common_range<decltype(
+                  cu_stl::ranges::views::all(values))>);
+    static_assert(cu_stl::ranges::borrowed_range<decltype(
+                  cu_stl::ranges::views::all(values))>);
+    static_assert(!cu_stl::ranges::view<int[4]>);
     auto all = cu_stl::ranges::views::all(values);
     results[0] = static_cast<int>(cu_stl::ranges::size(all));
     int total = 0;
@@ -819,6 +1009,63 @@ namespace
       iota_total += value;
     results[3] = iota_total;
     results[4] = cu_stl::ranges::empty(all) ? 1 : 0;
+
+    auto is_even = [](int value) { return value % 2 == 0; };
+    int filtered_total = 0;
+    for(const int value : cu_stl::ranges::views::filter(values, is_even))
+      filtered_total += value;
+    results[5] = filtered_total;
+
+    int taken_total = 0;
+    for(const int value : cu_stl::ranges::views::take(values, 2))
+      taken_total += value;
+    results[6] = taken_total;
+
+    int dropped_total = 0;
+    for(const int value : cu_stl::ranges::views::drop(values, 1))
+      dropped_total += value;
+    results[7] = dropped_total;
+
+    auto reversed = cu_stl::ranges::views::reverse(values);
+    int reversed_total = 0;
+    for(const int value : reversed)
+      reversed_total += value;
+    results[8] = reversed_total;
+    results[9] = *reversed.begin();
+
+    int chained_total = 0;
+    for(const int value : cu_stl::ranges::views::take(
+            cu_stl::ranges::views::filter(values, is_even), 1))
+      chained_total += value;
+    results[10] = chained_total;
+
+    int reverse_drop_total = 0;
+    for(const int value : cu_stl::ranges::views::reverse(
+            cu_stl::ranges::views::drop(values, 1)))
+      reverse_drop_total += value;
+    results[11] = reverse_drop_total;
+
+    auto negative_take = cu_stl::ranges::views::take(values, -1);
+    results[12] = static_cast<int>(cu_stl::ranges::distance(
+        negative_take.begin(), negative_take.end()));
+
+    const int const_values[4] = {1, 2, 3, 4};
+    int const_filtered_total = 0;
+    for(const int value :
+        cu_stl::ranges::views::filter(const_values, is_even))
+      const_filtered_total += value;
+    results[13] = const_filtered_total;
+
+    int all_taken_total = 0;
+    for(const int value : cu_stl::ranges::views::take(values, 10))
+      all_taken_total += value;
+    results[14] = all_taken_total;
+
+    int transformed_range_total = 0;
+    for(const int value : cu_stl::ranges::views::transform(
+            values, [](int value) { return value * 2; }))
+      transformed_range_total += value;
+    results[15] = transformed_range_total;
   }
 
   __global__ void multi_node_handles(int* results)
@@ -865,6 +1112,126 @@ namespace
         unordered_multiset_values.insert(cu_stl::move(unordered_multiset_handle));
     results[11] = *unordered_multiset_inserted;
     results[12] = static_cast<int>(unordered_multiset_values.size());
+  }
+
+  __global__ void free_erase_operations(int* results)
+  {
+    cu_stl::vector<int> vector_values;
+    vector_values.push_back(1);
+    vector_values.push_back(2);
+    vector_values.push_back(1);
+    vector_values.push_back(3);
+    results[0] = static_cast<int>(cu_stl::erase(vector_values, 1));
+    results[1] = static_cast<int>(vector_values.size());
+    results[2] = vector_values[0];
+    results[3] = vector_values[1];
+
+    cu_stl::vector<int> filter_values;
+    filter_values.push_back(1);
+    filter_values.push_back(2);
+    filter_values.push_back(3);
+    filter_values.push_back(4);
+    results[4] = static_cast<int>(cu_stl::erase_if(
+        filter_values, [](int value) { return value % 2 == 0; }));
+    results[5] = static_cast<int>(filter_values.size());
+    results[6] = filter_values[1];
+
+    cu_stl::list<int> list_values;
+    list_values.push_back(1);
+    list_values.push_back(2);
+    list_values.push_back(1);
+    results[7] = static_cast<int>(cu_stl::erase(list_values, 1));
+    results[8] = static_cast<int>(list_values.size());
+
+    cu_stl::forward_list<int> forward_values;
+    forward_values.push_front(1);
+    forward_values.push_front(2);
+    forward_values.push_front(1);
+    results[9] = static_cast<int>(cu_stl::erase(forward_values, 1));
+    results[10] = static_cast<int>(forward_values.size());
+
+    cu_stl::string text("abracadabra");
+    results[11] = static_cast<int>(cu_stl::erase(text, 'a'));
+    results[12] = static_cast<int>(text.size());
+    cu_stl::string repeated("aaaa");
+    results[13] =
+        static_cast<int>(cu_stl::erase(repeated, cu_stl::string("aa")));
+    results[14] = static_cast<int>(repeated.size());
+
+    cu_stl::vector<bool> bool_values;
+    bool_values.push_back(true);
+    bool_values.push_back(false);
+    bool_values.push_back(true);
+    results[15] = static_cast<int>(cu_stl::erase(bool_values, false));
+    results[16] = static_cast<int>(bool_values.size());
+  }
+
+  __global__ void integer_charconv_operations(int* results)
+  {
+    char buffer[32];
+    auto to_result = cu_stl::to_chars(buffer, buffer + 32, 12345);
+    results[0] = static_cast<int>(to_result.ptr - buffer);
+    results[1] = buffer[0] - '0';
+    results[2] = buffer[4] - '0';
+    results[3] = to_result.ec == cu_stl::errc{} ? 1 : 0;
+
+    to_result = cu_stl::to_chars(buffer, buffer + 32, -255, 16);
+    results[4] = static_cast<int>(to_result.ptr - buffer);
+    results[5] = buffer[0];
+    results[6] = buffer[1];
+
+    char small[2];
+    to_result = cu_stl::to_chars(small, small + 2, 12345);
+    results[7] = static_cast<int>(to_result.ptr - small);
+    results[8] =
+        to_result.ec == cu_stl::errc::value_too_large ? 1 : 0;
+
+    int value = 0;
+    const char* input = "12345";
+    auto from_result = cu_stl::from_chars(input, input + 5, value);
+    results[9] = value;
+    results[10] = static_cast<int>(from_result.ptr - input);
+    results[11] = from_result.ec == cu_stl::errc{} ? 1 : 0;
+
+    const char* hex = "-ff";
+    value = 0;
+    from_result = cu_stl::from_chars(hex, hex + 3, value, 16);
+    results[12] = value;
+
+    const char* invalid = " 42";
+    value = 0;
+    from_result = cu_stl::from_chars(invalid, invalid + 3, value);
+    results[13] = value;
+    results[14] =
+        from_result.ec == cu_stl::errc::invalid_argument ? 1 : 0;
+    results[15] = static_cast<int>(from_result.ptr - invalid);
+
+    const char* overflow = "999999999999999999999";
+    value = 7;
+    from_result = cu_stl::from_chars(overflow, overflow + 21, value);
+    results[16] = value;
+    results[17] =
+        from_result.ec == cu_stl::errc::result_out_of_range ? 1 : 0;
+    results[18] = static_cast<int>(from_result.ptr - overflow);
+  }
+
+  __global__ void iterator_traits_operations(int* results)
+  {
+    static_assert(
+        cu_stl::is_same<cu_stl::iter_reference_t<int*>, int&>::value,
+        "cu_stl::iter_reference_t");
+    static_assert(cu_stl::is_same<std::iter_value_t<int*>, int>::value,
+                  "std::iter_value_t");
+    static_assert(cu_stl::is_same<std::iter_difference_t<int*>,
+                                  std::ptrdiff_t>::value,
+                  "std::iter_difference_t");
+    static_assert(
+        cu_stl::is_same<std::iter_rvalue_reference_t<int*>, int&&>::value,
+        "std::iter_rvalue_reference_t");
+    int values[1] = {1};
+    cu_stl::iter_reference_t<int*> reference = values[0];
+    reference = 2;
+    results[0] = values[0];
   }
 
   bool synchronize(const char* what)
@@ -1128,8 +1495,8 @@ TEST(DeviceContainers, VectorRangeOperations)
     GTEST_SKIP();
 
   int* results = nullptr;
-  ASSERT_EQ(cudaMallocManaged(&results, 11 * sizeof(int)), cudaSuccess);
-  for(int index = 0; index < 11; ++index)
+  ASSERT_EQ(cudaMallocManaged(&results, 14 * sizeof(int)), cudaSuccess);
+  for(int index = 0; index < 14; ++index)
     results[index] = -1;
 
   vector_range_operations<<<1, 1>>>(results);
@@ -1198,22 +1565,23 @@ TEST(DeviceContainers, ListAndForwardListAlgorithms)
     GTEST_SKIP();
 
   int* results = nullptr;
-  ASSERT_EQ(cudaMallocManaged(&results, 12 * sizeof(int)), cudaSuccess);
-  for(int index = 0; index < 12; ++index)
+  ASSERT_EQ(cudaMallocManaged(&results, 14 * sizeof(int)), cudaSuccess);
+  for(int index = 0; index < 14; ++index)
     results[index] = -1;
 
   list_member_algorithms<<<1, 1>>>(results);
   ASSERT_TRUE(synchronize("list member algorithms"));
-  const int expected_list[12] = {1, 4, 4, 4, 1, 3, 6, 0, 1, 6, 3, 1};
-  for(int index = 0; index < 12; ++index)
+  const int expected_list[14] = {1, 4, 4, 4, 1, 3, 6, 0,
+                                 1, 6, 3, 1, 64, 1};
+  for(int index = 0; index < 14; ++index)
     EXPECT_EQ(results[index], expected_list[index]) << "list index " << index;
 
-  for(int index = 0; index < 12; ++index)
+  for(int index = 0; index < 14; ++index)
     results[index] = -1;
   forward_list_member_algorithms<<<1, 1>>>(results);
   ASSERT_TRUE(synchronize("forward_list member algorithms"));
-  const int expected_forward[8] = {1, 4, 4, 3, 4, 6, 0, 1};
-  for(int index = 0; index < 8; ++index)
+  const int expected_forward[10] = {1, 4, 4, 3, 4, 6, 0, 1, 64, 1};
+  for(int index = 0; index < 10; ++index)
     EXPECT_EQ(results[index], expected_forward[index])
         << "forward_list index " << index;
 
@@ -1423,20 +1791,60 @@ TEST(DeviceContainers, RangesOperations)
     GTEST_SKIP();
 
   int* results = nullptr;
-  ASSERT_EQ(cudaMallocManaged(&results, 5 * sizeof(int)), cudaSuccess);
-  for(int index = 0; index < 5; ++index)
+  ASSERT_EQ(cudaMallocManaged(&results, 16 * sizeof(int)), cudaSuccess);
+  for(int index = 0; index < 16; ++index)
     results[index] = -1;
 
   ranges_operations<<<1, 1>>>(results);
   ASSERT_TRUE(synchronize("ranges operations"));
 
-  const int expected[5] = {4, 10, 20, 10, 0};
-  for(int index = 0; index < 5; ++index)
+  const int expected[16] = {4, 10, 20, 10, 0, 6, 3, 9, 10,
+                            4, 2,  9,  0,  6, 10, 20};
+  for(int index = 0; index < 16; ++index)
     EXPECT_EQ(results[index], expected[index]) << "result index " << index;
 
   EXPECT_EQ(cudaFree(results), cudaSuccess);
 }
 
+
+TEST(DeviceContainers, Variant)
+{
+  if(!managed_heap_available())
+    GTEST_SKIP();
+
+  int* results = nullptr;
+  ASSERT_EQ(cudaMallocManaged(&results, 23 * sizeof(int)), cudaSuccess);
+  for(int index = 0; index < 23; ++index)
+    results[index] = -1;
+
+  variant_operations<<<1, 1>>>(results);
+  ASSERT_TRUE(synchronize("variant operations"));
+  const int expected[23] = {0, 0, 7, 1, 5, 1, 1, 7, 9, 9, 9, 1,
+                            9, 10, 9, 10, 45, 1, 42, 5, 7, 5, 119};
+  for(int index = 0; index < 23; ++index)
+    EXPECT_EQ(results[index], expected[index]) << "result index " << index;
+
+  EXPECT_EQ(cudaFree(results), cudaSuccess);
+}
+
+TEST(DeviceContainers, MutableNodeHandleKeys)
+{
+  if(!managed_heap_available())
+    GTEST_SKIP();
+
+  int* results = nullptr;
+  ASSERT_EQ(cudaMallocManaged(&results, 13 * sizeof(int)), cudaSuccess);
+  for(int index = 0; index < 13; ++index)
+    results[index] = -1;
+
+  mutable_node_handle_keys<<<1, 1>>>(results);
+  ASSERT_TRUE(synchronize("mutable node handle keys"));
+  const int expected[13] = {1, 3, 30, 0, 2, 1, 4, 40, 1, 5, 50, 6, 60};
+  for(int index = 0; index < 13; ++index)
+    EXPECT_EQ(results[index], expected[index]) << "result index " << index;
+
+  EXPECT_EQ(cudaFree(results), cudaSuccess);
+}
 
 TEST(DeviceContainers, MultiNodeHandles)
 {
@@ -1455,5 +1863,65 @@ TEST(DeviceContainers, MultiNodeHandles)
   for(int index = 0; index < 13; ++index)
     EXPECT_EQ(results[index], expected[index]) << "result index " << index;
 
+  EXPECT_EQ(cudaFree(results), cudaSuccess);
+}
+
+
+TEST(DeviceContainers, FreeEraseOperations)
+{
+  if(!managed_heap_available())
+    GTEST_SKIP();
+
+  int* results = nullptr;
+  ASSERT_EQ(cudaMallocManaged(&results, 17 * sizeof(int)), cudaSuccess);
+  for(int index = 0; index < 17; ++index)
+    results[index] = -1;
+
+  free_erase_operations<<<1, 1>>>(results);
+  ASSERT_TRUE(synchronize("free erase operations"));
+
+  const int expected[17] = {2, 2, 2, 3, 2, 2, 3, 2, 1, 2, 1, 5, 6, 2, 0, 1, 2};
+  for(int index = 0; index < 17; ++index)
+    EXPECT_EQ(results[index], expected[index]) << "result index " << index;
+
+  EXPECT_EQ(cudaFree(results), cudaSuccess);
+}
+
+
+TEST(DeviceContainers, IntegerCharconv)
+{
+  if(!managed_heap_available())
+    GTEST_SKIP();
+
+  int* results = nullptr;
+  ASSERT_EQ(cudaMallocManaged(&results, 19 * sizeof(int)), cudaSuccess);
+  for(int index = 0; index < 19; ++index)
+    results[index] = -1;
+
+  integer_charconv_operations<<<1, 1>>>(results);
+  ASSERT_TRUE(synchronize("integer charconv"));
+
+  const int expected[19] = {5, 1, 5, 1, 3, 45, 102, 2, 1, 12345, 5, 1,
+                            -255, 0, 1, 0, 7, 1, 21};
+  for(int index = 0; index < 19; ++index)
+    EXPECT_EQ(results[index], expected[index]) << "result index " << index;
+
+  EXPECT_EQ(cudaFree(results), cudaSuccess);
+}
+
+
+TEST(DeviceContainers, IteratorTraits)
+{
+  if(!managed_heap_available())
+    GTEST_SKIP();
+
+  int* results = nullptr;
+  ASSERT_EQ(cudaMallocManaged(&results, sizeof(int)), cudaSuccess);
+  results[0] = -1;
+
+  iterator_traits_operations<<<1, 1>>>(results);
+  ASSERT_TRUE(synchronize("iterator traits"));
+
+  EXPECT_EQ(results[0], 2);
   EXPECT_EQ(cudaFree(results), cudaSuccess);
 }

@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
+#pragma once
+
+#include "detail/config.hpp"
+#include <cu_stl/type_traits>
+
+#include <cstddef>
+#include <type_traits>
+
+namespace cu_stl
+{
+  enum class errc
+  {
+    invalid_argument = 22,
+    result_out_of_range = 34,
+    value_too_large = 75
+  };
+
+  struct to_chars_result
+  {
+    char* ptr;
+    errc ec;
+  };
+
+  struct from_chars_result
+  {
+    const char* ptr;
+    errc ec;
+  };
+
+  namespace detail
+  {
+    __host__ __device__ constexpr char charconv_digit_character(
+        unsigned digit) noexcept
+    {
+      return digit < 10 ? static_cast<char>('0' + digit)
+                        : static_cast<char>('a' + (digit - 10));
+    }
+
+    __host__ __device__ constexpr int charconv_digit_value(
+        char character) noexcept
+    {
+      if(character >= '0' && character <= '9')
+        return character - '0';
+      if(character >= 'a' && character <= 'z')
+        return character - 'a' + 10;
+      if(character >= 'A' && character <= 'Z')
+        return character - 'A' + 10;
+      return -1;
+    }
+  } // namespace detail
+
+  template<class T,
+           enable_if_t<is_integral<T>::value && !is_same<T, bool>::value,
+                       int> = 0>
+  __host__ __device__ to_chars_result to_chars(
+      char* first, char* last, T value, int base = 10)
+  {
+    if(base < 2 || base > 36)
+      return to_chars_result{last, errc::invalid_argument};
+
+    using unsigned_type = typename make_unsigned<T>::type;
+    bool negative = false;
+    unsigned_type magnitude = 0;
+    if constexpr(std::is_signed<T>::value)
+    {
+      if(value < 0)
+      {
+        negative = true;
+        magnitude = static_cast<unsigned_type>(0) -
+                    static_cast<unsigned_type>(value);
+      }
+      else
+        magnitude = static_cast<unsigned_type>(value);
+    }
+    else
+      magnitude = static_cast<unsigned_type>(value);
+
+    char buffer[sizeof(T) * 8 + 2];
+    std::size_t length = 0;
+    do
+    {
+      const unsigned digit =
+          static_cast<unsigned>(magnitude % static_cast<unsigned_type>(base));
+      buffer[length++] = detail::charconv_digit_character(digit);
+      magnitude /= static_cast<unsigned_type>(base);
+    } while(magnitude != 0);
+    if(negative)
+      buffer[length++] = '-';
+
+    if(static_cast<std::size_t>(last - first) < length)
+      return to_chars_result{last, errc::value_too_large};
+
+    for(std::size_t index = 0; index < length; ++index)
+      first[index] = buffer[length - 1 - index];
+    return to_chars_result{first + length, errc{}};
+  }
+
+  template<class T,
+           enable_if_t<is_integral<T>::value && !is_same<T, bool>::value,
+                       int> = 0>
+  __host__ __device__ from_chars_result from_chars(
+      const char* first, const char* last, T& value, int base = 10)
+  {
+    if(base < 2 || base > 36)
+      return from_chars_result{first, errc::invalid_argument};
+
+    const char* const start = first;
+    bool negative = false;
+    if constexpr(std::is_signed<T>::value)
+    {
+      if(first != last && *first == '-')
+      {
+        negative = true;
+        ++first;
+      }
+    }
+
+    using unsigned_type = typename make_unsigned<T>::type;
+    const unsigned_type all_ones =
+        static_cast<unsigned_type>(~static_cast<unsigned_type>(0));
+    unsigned_type max_magnitude = all_ones;
+    if constexpr(std::is_signed<T>::value)
+    {
+      const unsigned_type max_positive = all_ones >> 1;
+      max_magnitude = negative ? max_positive + 1 : max_positive;
+    }
+
+    unsigned_type magnitude = 0;
+    bool overflow = false;
+    std::size_t digits = 0;
+    while(first != last)
+    {
+      const int digit = detail::charconv_digit_value(*first);
+      if(digit < 0 || digit >= base)
+        break;
+      if(!overflow)
+      {
+        const unsigned_type unsigned_digit =
+            static_cast<unsigned_type>(digit);
+        if(magnitude > (max_magnitude - unsigned_digit) /
+                           static_cast<unsigned_type>(base))
+          overflow = true;
+        else
+          magnitude = magnitude * static_cast<unsigned_type>(base) +
+                      unsigned_digit;
+      }
+      ++first;
+      ++digits;
+    }
+
+    if(digits == 0)
+      return from_chars_result{start, errc::invalid_argument};
+    if(overflow)
+      return from_chars_result{first, errc::result_out_of_range};
+    if constexpr(std::is_signed<T>::value)
+    {
+      if(negative)
+      {
+        value = static_cast<T>(static_cast<unsigned_type>(0) - magnitude);
+        return from_chars_result{first, errc{}};
+      }
+    }
+    value = static_cast<T>(magnitude);
+    return from_chars_result{first, errc{}};
+  }
+} // namespace cu_stl

@@ -311,7 +311,293 @@ namespace cu_stl
 
     };
 
+    template<class View, class Predicate>
+    class filter_view
+    {
+    public:
+      using view_type = View;
+      using predicate_type = Predicate;
+      using base_iterator =
+          decltype(cu_stl::declval<View&>().begin());
+
+      class iterator
+      {
+      public:
+        using iterator_category = cu_stl::forward_iterator_tag;
+        using value_type =
+            typename iterator_traits<base_iterator>::value_type;
+        using difference_type =
+            typename iterator_traits<base_iterator>::difference_type;
+        using pointer = typename iterator_traits<base_iterator>::pointer;
+        using reference = typename iterator_traits<base_iterator>::reference;
+
+        __host__ __device__ iterator() noexcept
+            : view_(nullptr), current_(), end_()
+        {
+        }
+
+        __host__ __device__ iterator(const filter_view* view,
+                                     base_iterator current,
+                                     base_iterator end) noexcept
+            : view_(view), current_(current), end_(end)
+        {
+        }
+
+        __host__ __device__ decltype(auto) operator*() const
+        {
+          return *current_;
+        }
+
+        __host__ __device__ void skip()
+        {
+          while(current_ != end_ && !view_->predicate_(*current_))
+            ++current_;
+        }
+
+        __host__ __device__ iterator& operator++()
+        {
+          ++current_;
+          skip();
+          return *this;
+        }
+
+        __host__ __device__ iterator operator++(int)
+        {
+          iterator result(*this);
+          ++(*this);
+          return result;
+        }
+
+        __host__ __device__ bool operator==(const iterator& other) const
+        {
+          return current_ == other.current_;
+        }
+
+        __host__ __device__ bool operator!=(const iterator& other) const
+        {
+          return !(*this == other);
+        }
+
+      private:
+        const filter_view* view_;
+        base_iterator current_;
+        base_iterator end_;
+      };
+
+      __host__ __device__ filter_view(View view, Predicate predicate)
+          : view_(cu_stl::move(view)), predicate_(cu_stl::move(predicate))
+      {
+      }
+
+      __host__ __device__ iterator begin() const
+      {
+        iterator result(this, view_.begin(), view_.end());
+        result.skip();
+        return result;
+      }
+
+      __host__ __device__ iterator end() const
+      {
+        auto last = view_.end();
+        return iterator(this, last, last);
+      }
+
+    private:
+      View view_;
+      Predicate predicate_;
+    };
+
+    template<class View>
+    class take_view
+    {
+    public:
+      using view_type = View;
+      using base_iterator =
+          decltype(cu_stl::declval<View&>().begin());
+
+      class iterator
+      {
+      public:
+        using iterator_category = cu_stl::forward_iterator_tag;
+        using value_type =
+            typename iterator_traits<base_iterator>::value_type;
+        using difference_type =
+            typename iterator_traits<base_iterator>::difference_type;
+        using pointer = typename iterator_traits<base_iterator>::pointer;
+        using reference = typename iterator_traits<base_iterator>::reference;
+
+        __host__ __device__ iterator() noexcept : current_(), stop_() {}
+
+        __host__ __device__ iterator(base_iterator current,
+                                     base_iterator stop) noexcept
+            : current_(current), stop_(stop)
+        {
+        }
+
+        __host__ __device__ decltype(auto) operator*() const
+        {
+          return *current_;
+        }
+
+        __host__ __device__ iterator& operator++()
+        {
+          ++current_;
+          return *this;
+        }
+
+        __host__ __device__ iterator operator++(int)
+        {
+          iterator result(*this);
+          ++(*this);
+          return result;
+        }
+
+        __host__ __device__ bool operator==(const iterator& other) const
+        {
+          return current_ == other.current_;
+        }
+
+        __host__ __device__ bool operator!=(const iterator& other) const
+        {
+          return !(*this == other);
+        }
+
+      private:
+        base_iterator current_;
+        base_iterator stop_;
+      };
+
+      __host__ __device__ take_view(View view, std::ptrdiff_t count)
+          : view_(cu_stl::move(view)), count_(count < 0 ? 0 : count)
+      {
+      }
+
+      __host__ __device__ iterator begin() const
+      {
+        auto stop = stop_iterator();
+        return iterator(view_.begin(), stop);
+      }
+
+      __host__ __device__ iterator end() const
+      {
+        auto stop = stop_iterator();
+        return iterator(stop, stop);
+      }
+
+    private:
+      __host__ __device__ base_iterator stop_iterator() const
+      {
+        auto current = view_.begin();
+        const auto last = view_.end();
+        for(std::ptrdiff_t index = 0; index < count_ && current != last;
+            ++index)
+          ++current;
+        return current;
+      }
+
+      View view_;
+      std::ptrdiff_t count_;
+    };
+
+    template<class View>
+    class drop_view
+    {
+    public:
+      using view_type = View;
+      using base_iterator =
+          decltype(cu_stl::declval<View&>().begin());
+      using base_sentinel = decltype(cu_stl::declval<View&>().end());
+
+      __host__ __device__ drop_view(View view, std::ptrdiff_t count)
+          : view_(cu_stl::move(view)), count_(count < 0 ? 0 : count)
+      {
+      }
+
+      __host__ __device__ base_iterator begin() const
+      {
+        auto current = view_.begin();
+        const auto last = view_.end();
+        for(std::ptrdiff_t index = 0; index < count_ && current != last;
+            ++index)
+          ++current;
+        return current;
+      }
+
+      __host__ __device__ base_sentinel end() const
+      {
+        return view_.end();
+      }
+
+    private:
+      View view_;
+      std::ptrdiff_t count_;
+    };
+
+    template<class View>
+    class reverse_view
+    {
+    public:
+      using view_type = View;
+      using base_iterator =
+          decltype(cu_stl::declval<View&>().begin());
+      using base_sentinel = decltype(cu_stl::declval<View&>().end());
+      using iterator = cu_stl::reverse_iterator<base_sentinel>;
+      using sentinel = cu_stl::reverse_iterator<base_iterator>;
+
+      __host__ __device__ explicit reverse_view(View view)
+          : view_(cu_stl::move(view))
+      {
+      }
+
+      __host__ __device__ iterator begin() const
+      {
+        return iterator(view_.end());
+      }
+
+      __host__ __device__ sentinel end() const
+      {
+        return sentinel(view_.begin());
+      }
+
+    private:
+      View view_;
+    };
+
+    template<class T>
+    struct is_view : false_type
+    {
+    };
+    template<class Range>
+    struct is_view<ref_view<Range>> : true_type
+    {
+    };
+    template<class W>
+    struct is_view<iota_view<W>> : true_type
+    {
+    };
     template<class View, class Function>
+    struct is_view<transform_view<View, Function>> : true_type
+    {
+    };
+    template<class View, class Predicate>
+    struct is_view<filter_view<View, Predicate>> : true_type
+    {
+    };
+    template<class View>
+    struct is_view<take_view<View>> : true_type
+    {
+    };
+    template<class View>
+    struct is_view<drop_view<View>> : true_type
+    {
+    };
+    template<class View>
+    struct is_view<reverse_view<View>> : true_type
+    {
+    };
+
+    template<class View, class Function,
+             enable_if_t<is_view<remove_cvref_t<View>>::value, int> = 0>
     __host__ __device__ transform_view<View, decay_t<Function>> transform(
         View view, Function&& function)
     {
@@ -319,11 +605,225 @@ namespace cu_stl
           cu_stl::move(view), cu_stl::forward<Function>(function));
     }
 
+    template<class Range, class Function,
+             enable_if_t<!is_view<remove_cvref_t<Range>>::value, int> = 0>
+    __host__ __device__ auto transform(Range& range, Function&& function)
+        -> transform_view<ref_view<Range>, decay_t<Function>>
+    {
+      return transform(ref_view<Range>(range),
+                       cu_stl::forward<Function>(function));
+    }
+
+    template<class View, class Predicate,
+             enable_if_t<is_view<remove_cvref_t<View>>::value, int> = 0>
+    __host__ __device__ filter_view<View, decay_t<Predicate>> filter(
+        View view, Predicate&& predicate)
+    {
+      return filter_view<View, decay_t<Predicate>>(
+          cu_stl::move(view), cu_stl::forward<Predicate>(predicate));
+    }
+
+    template<class Range, class Predicate,
+             enable_if_t<!is_view<remove_cvref_t<Range>>::value, int> = 0>
+    __host__ __device__ auto filter(Range& range, Predicate&& predicate)
+        -> filter_view<ref_view<Range>, decay_t<Predicate>>
+    {
+      return filter(ref_view<Range>(range),
+                    cu_stl::forward<Predicate>(predicate));
+    }
+
+    template<class View, class Count,
+             enable_if_t<is_view<remove_cvref_t<View>>::value, int> = 0>
+    __host__ __device__ take_view<View> take(View view, Count count)
+    {
+      return take_view<View>(cu_stl::move(view),
+                             static_cast<std::ptrdiff_t>(count));
+    }
+
+    template<class Range, class Count,
+             enable_if_t<!is_view<remove_cvref_t<Range>>::value, int> = 0>
+    __host__ __device__ auto take(Range& range, Count count)
+        -> take_view<ref_view<Range>>
+    {
+      return take(ref_view<Range>(range), count);
+    }
+
+    template<class View, class Count,
+             enable_if_t<is_view<remove_cvref_t<View>>::value, int> = 0>
+    __host__ __device__ drop_view<View> drop(View view, Count count)
+    {
+      return drop_view<View>(cu_stl::move(view),
+                             static_cast<std::ptrdiff_t>(count));
+    }
+
+    template<class Range, class Count,
+             enable_if_t<!is_view<remove_cvref_t<Range>>::value, int> = 0>
+    __host__ __device__ auto drop(Range& range, Count count)
+        -> drop_view<ref_view<Range>>
+    {
+      return drop(ref_view<Range>(range), count);
+    }
+
+    template<class View,
+             enable_if_t<is_view<remove_cvref_t<View>>::value, int> = 0>
+    __host__ __device__ reverse_view<View> reverse(View view)
+    {
+      return reverse_view<View>(cu_stl::move(view));
+    }
+
+    template<class Range,
+             enable_if_t<!is_view<remove_cvref_t<Range>>::value, int> = 0>
+    __host__ __device__ auto reverse(Range& range)
+        -> reverse_view<ref_view<Range>>
+    {
+      return reverse(ref_view<Range>(range));
+    }
+
     namespace views
     {
       using cu_stl::ranges::all;
       using cu_stl::ranges::iota;
       using cu_stl::ranges::transform;
+      using cu_stl::ranges::filter;
+      using cu_stl::ranges::take;
+      using cu_stl::ranges::drop;
+      using cu_stl::ranges::reverse;
     } // namespace views
+
+    template<class T>
+    using iterator_t =
+        decltype(cu_stl::ranges::begin(cu_stl::declval<T&>()));
+
+    template<class T>
+    using sentinel_t =
+        decltype(cu_stl::ranges::end(cu_stl::declval<T&>()));
+
+    template<class T>
+    using range_value_t =
+        typename iterator_traits<iterator_t<T>>::value_type;
+
+    template<class T>
+    using range_difference_t =
+        typename iterator_traits<iterator_t<T>>::difference_type;
+
+    template<class T>
+    using range_reference_t = cu_stl::iter_reference_t<iterator_t<T>>;
+
+    template<class T>
+    using range_rvalue_reference_t =
+        decltype(cu_stl::move(*cu_stl::declval<iterator_t<T>&>()));
+
+    template<class T>
+    using range_size_t =
+        decltype(cu_stl::ranges::size(cu_stl::declval<T&>()));
+
+    template<class T>
+    concept range = requires(T& value) {
+      cu_stl::ranges::begin(value);
+      cu_stl::ranges::end(value);
+    };
+
+    template<class T>
+    concept sized_range = range<T> && requires(T& value) {
+      cu_stl::ranges::size(value);
+    };
+
+    template<class T>
+    inline constexpr bool enable_view = is_view<remove_cvref_t<T>>::value;
+
+    template<class T>
+    concept view = range<T> && std::is_object_v<remove_cvref_t<T>> &&
+                   enable_view<T>;
+
+    template<class T>
+    inline constexpr bool enable_borrowed_range = false;
+
+    template<class Range>
+    inline constexpr bool enable_borrowed_range<ref_view<Range>> = true;
+
+    template<class W>
+    inline constexpr bool enable_borrowed_range<iota_view<W>> = true;
+
+    template<class View>
+    inline constexpr bool enable_borrowed_range<take_view<View>> =
+        enable_borrowed_range<remove_cvref_t<View>>;
+
+    template<class View>
+    inline constexpr bool enable_borrowed_range<drop_view<View>> =
+        enable_borrowed_range<remove_cvref_t<View>>;
+
+    template<class View>
+    inline constexpr bool enable_borrowed_range<reverse_view<View>> =
+        enable_borrowed_range<remove_cvref_t<View>>;
+
+    template<class T>
+    concept borrowed_range =
+        range<T> && (is_lvalue_reference<T>::value ||
+                     enable_borrowed_range<remove_cvref_t<T>>);
+
+    template<class T>
+    concept viewable_range = range<T> && (borrowed_range<T> || view<T>);
+
+    template<class T>
+    concept common_range =
+        range<T> && is_same<iterator_t<T>, sentinel_t<T>>::value;
+
+    template<class T>
+    concept input_range =
+        range<T> &&
+        is_base_of<input_iterator_tag,
+                    typename iterator_traits<iterator_t<T>>::iterator_category>::value;
+
+    template<class T>
+    concept forward_range =
+        range<T> &&
+        is_base_of<forward_iterator_tag,
+                    typename iterator_traits<iterator_t<T>>::iterator_category>::value;
+
+    template<class T>
+    concept bidirectional_range =
+        range<T> &&
+        is_base_of<bidirectional_iterator_tag,
+                    typename iterator_traits<iterator_t<T>>::iterator_category>::value;
+
+    template<class T>
+    concept random_access_range =
+        range<T> &&
+        is_base_of<random_access_iterator_tag,
+                    typename iterator_traits<iterator_t<T>>::iterator_category>::value;
+
+    template<class T>
+    concept contiguous_range =
+        random_access_range<T> &&
+        (is_pointer<iterator_t<T>>::value ||
+         is_base_of<contiguous_iterator_tag,
+                    typename iterator_traits<iterator_t<T>>::iterator_category>::value);
+
+    template<class T, class Value>
+    concept output_range =
+        range<T> && requires(T& value, Value&& element) {
+          *cu_stl::ranges::begin(value) = cu_stl::forward<Value>(element);
+        };
+
+    template<class Sentinel, class Iterator>
+    concept sentinel_for =
+        requires(const Sentinel& sentinel, const Iterator& iterator) {
+          static_cast<bool>(sentinel == iterator);
+          static_cast<bool>(iterator == sentinel);
+        };
+
+    template<class Sentinel, class Iterator>
+    concept sized_sentinel_for =
+        sentinel_for<Sentinel, Iterator> &&
+        requires(const Sentinel& sentinel, const Iterator& iterator) {
+          sentinel - iterator;
+          iterator - sentinel;
+        };
+
+    template<class Iterator>
+    concept input_or_output_iterator = requires(Iterator iterator) {
+      *iterator;
+      ++iterator;
+    };
   } // namespace ranges
 } // namespace cu_stl

@@ -9,6 +9,10 @@
   sponsored by nVidia.
 </p>
 
+<p align="center">
+  <a href="https://cbuchner1.github.io/cuSTL/"><strong>Developer documentation</strong></a>
+</p>
+
 ## Motivation
 
 I have waited almost 20 years for a decent version of the Standard Template
@@ -16,7 +20,7 @@ Library to become available for CUDA. I am done waiting.
 
 ## About
 
-cuSTL is a small, header-only subset of the C++ STL for objects that live in
+cuSTL is a significant, header-only subset of the C++ STL for objects that live in
 CUDAManagedHeap's managed heap. Its public namespace is `cu_stl`, and its
 headers follow the standard library spelling:
 
@@ -37,10 +41,12 @@ headers follow the standard library spelling:
 #include <cu_stl/bitset>
 #include <cu_stl/string>
 #include <cu_stl/string_view>
+#include <cu_stl/charconv>
 #include <cu_stl/stack>
 #include <cu_stl/queue>
 #include <cu_stl/priority_queue>
 #include <cu_stl/optional>
+#include <cu_stl/variant>
 #include <cu_stl/span>
 #include <cu_stl/ranges>
 #include <cu_stl/algorithm>
@@ -67,19 +73,35 @@ Currently provided:
 | `<cu_stl/bitset>` | `cu_stl::bitset<N>`, `cu_stl::hash<bitset<N>>` |
 | `<cu_stl/string>` | `cu_stl::basic_string<CharT, Traits>`, `string`, `wstring`, `u16string`, `u32string`, `u8string`; search family, `starts_with`/`ends_with`/`contains`, integer host/device `to_string` |
 | `<cu_stl/string_view>` | `cu_stl::basic_string_view<CharT, Traits>`, `string_view`, `wstring_view`, `u16string_view`, `u32string_view`, `u8string_view` |
+| `<cu_stl/charconv>` | `cu_stl::errc`, `to_chars_result`, `from_chars_result`, integer `to_chars`/`from_chars` with bases 2-36 (host/device); floating-point overloads are not implemented |
 | `<cu_stl/optional>` | `cu_stl::optional<T>`, `nullopt`, `nullopt_t`, `make_optional` (host/device) |
+| `<cu_stl/variant>` | `cu_stl::variant<Types...>`, `monostate`, `variant_size`, `variant_alternative`, `variant_npos`, `get`, `get_if`, `holds_alternative`, single-variant `visit`, `in_place_index`, `in_place_type`, `emplace` (host/device) |
 | `<cu_stl/span>` | `cu_stl::span<T, Extent>`, `dynamic_extent` (host/device) |
-| `<cu_stl/ranges>` | `ranges::begin/end/size/empty/data/distance`, minimal `views::all`, `views::iota`, `views::transform` |
+| `<cu_stl/ranges>` | `ranges::begin/end/size/empty/data/distance`; `ranges::range`, `sized_range`, `view`, `borrowed_range`, `viewable_range`, `common_range`, range-category concepts, `sentinel_for`, `sized_sentinel_for`, and range type aliases; `views::all`, `views::iota`, `views::transform`, `views::filter`, `views::take`, `views::drop`, `views::reverse`; the view factories also accept lvalue ranges directly |
 | `<cu_stl/stack>` | `cu_stl::stack<T, Container>` |
 | `<cu_stl/queue>` | `cu_stl::queue<T, Container>`, `cu_stl::priority_queue<T, Container, Compare>` |
 | `<cu_stl/algorithm>` | host-only `sort`, `stable_sort`, `partial_sort`, searching/bounds, copy/transform/fill/generate, remove/replace/reverse, `unique`, `partition`, `nth_element`, `rotate`, `merge`, `inplace_merge`, `shuffle`, `is_sorted`, search/set/permutation families, `clamp`/`minmax`, `copy_backward`, `for_each_n`; explicit device overloads for element-wise, replacement/reversal, compaction, count/predicate, search/bounds, element queries, comparison, and sort algorithms; serial `device_single_thread` overloads for the newer sequence/search/set/permutation algorithms |
 | `<cu_stl/execution>` | device policies (`device_single_thread`, `device_scope<Group>`, `device_scratch`), host launch scope tags |
 | `<cu_stl/cooperative>` | cooperative-kernel occupancy, scope-selected launch helpers |
-| `<cu_stl/numeric>` | host/`device_single_thread` `accumulate`, `partial_sum`, `adjacent_difference`; host/device `iota`, `inner_product`, `reduce`, `inclusive_scan`, `exclusive_scan`; host/device `gcd`, `lcm`, `midpoint` |
-| `<cu_stl/iterator>` | iterator tags/traits, `reverse_iterator`, `move_iterator`, range access (`size`, `empty`, `data`), inserters, `advance`/`distance` |
+| `<cu_stl/numeric>` | host/`device_single_thread` `accumulate`, `partial_sum`, `adjacent_difference`; host/device `iota`, `inner_product`, `reduce`, `inclusive_scan`, `exclusive_scan`, `transform_reduce`, `transform_inclusive_scan`, `transform_exclusive_scan`; host/device `gcd`, `lcm`, `midpoint` |
+| `<cu_stl/iterator>` | iterator tags/traits, device-capable `iter_reference_t`, `reverse_iterator`, `move_iterator`, range access (`size`, `empty`, `data`), inserters, `advance`/`distance` |
 | `<cu_stl/functional>` | comparison, arithmetic, logical and bitwise functors, `reference_wrapper`, `ref`/`cref`, `hash`, `invoke`, `invoke_r`, `not_fn`, `identity` |
 | `<cu_stl/utility>`, `<cu_stl/tuple>` | `pair`, `tuple`, `move`/`forward`/`swap`, `exchange`, `as_const`, in-place tags, `apply`, `make_from_tuple`, `tuple_cat` |
 | `<cu_stl/type_traits>`, `<cu_stl/initializer_list>` | standard type-trait aliases and the device-compatible initializer-list alias |
+
+C++20 free `erase`/`erase_if` functions are provided for the sequence
+containers and `basic_string`, on host and device. Additional classic
+algorithms include `shift_left`, `shift_right`, `is_permutation`,
+`lexicographical_compare`, `partition_copy`, `is_partitioned`, `swap_ranges`,
+`sample`, `remove_copy*`, `replace_copy*`, and `reverse_copy`, with host and
+`device_single_thread` overloads.
+
+The unordered containers provide bucket-local iteration through
+`local_iterator`/`const_local_iterator`, bucket-indexed `begin`/`end`, and
+`bucket`/`bucket_size`/`max_bucket_count`. Cross-type unordered merge is
+available for `unordered_map`/`unordered_multimap` and
+`unordered_set`/`unordered_multiset` pairs, including different hash and
+equality policies.
 
 The paired types above are provided by the standard header; for example,
 `<cu_stl/map>` provides both `map` and `multimap`, and `<cu_stl/queue>` provides
@@ -90,8 +112,8 @@ overloads are provided where the standard offers them. Containers also
 provide the standard value-comparison operators for the container types where
 such comparisons are meaningful. Modern associative APIs include
 `try_emplace`, `insert_or_assign`, hint insertion/emplacement, `value_comp`,
-`extract`, node handles, and `merge`; node-handle keys are read-only in this
-subset. The spellings `<cu_stl/multimap>`,
+`extract`, node handles with mutable map keys, and `merge`. The spellings
+`<cu_stl/multimap>`,
 `<cu_stl/multiset>`, `<cu_stl/unordered_multimap>`,
 `<cu_stl/unordered_multiset>`, and `<cu_stl/priority_queue>` remain available
 as non-standard convenience headers.
@@ -116,7 +138,7 @@ coverage, concurrency behavior, and packaging are subject to change, including
 incompatible changes. It is not production-ready; use it for evaluation,
 experiments, and prototypes rather than as a stable dependency.
 
-The current version is 0.3.0. The host algorithm and numeric subsets are
+The current version is 0.4.0. The host algorithm and numeric subsets are
 available, and explicit device execution policies provide element-wise,
 replacement/reversal, reduction, predicate, search, comparison, stable
 compaction, and sorting algorithms; grid collectives use caller-provided
@@ -130,17 +152,23 @@ sorting remains random-access. `accumulate`, `partial_sum`, and
 The newer sequence/search/set/permutation device algorithms are likewise
 `device_single_thread`-only and reject group policies with a static_assert.
 
-This release adds container value comparisons, sequence range-constructor /
-`assign` / insertion APIs, list and forward-list member algorithms, modern
-associative insertion, hint, node-handle, `extract`, and `merge` APIs,
-`optional` and `span`, a minimal ranges/views layer, callable utilities, and
-expanded string search and conversion facilities.
+The current implementation adds container value comparisons, sequence range
+constructor / `assign` / insertion APIs, list and forward-list member
+algorithms, modern associative insertion, hint, node-handle, `extract`, and
+`merge` APIs, `optional`, `variant`, and `span`, a ranges/views layer with
+range concepts, callable utilities, and expanded string search and conversion
+facilities. It also adds the C++20
+container `erase`/`erase_if` free functions, the remaining classic algorithms,
+integer `charconv`, `transform_reduce` and the transform scans, and the
+device-capable `iter_reference_t` trait. Standard `<limits>`, `<numbers>`, and
+standard iterator adaptors are used directly where they are device-usable; see
+[Standard library interoperability](docs/standard-library-interop.md).
 
 ## Requirements
 
 - CMake 3.20 or newer
 - C++20 host and device code (CUDA 12.9 is the tested CUDA release)
-- CUDAManagedHeap 0.6.3 installed as the CMake package `cu_managed`
+- CUDAManagedHeap 0.6.4 installed as the CMake package `cu_managed`
 - CUDA compute capability 7.0 or newer (CUDAManagedHeap requires system-scope
   atomics)
 - CUDAManagedHeap's normal toolchain requirements, including relocatable device
@@ -148,7 +176,7 @@ expanded string search and conversion facilities.
 
 ## Building
 
-Install CUDAManagedHeap 0.6.3 first. From its checkout:
+Install CUDAManagedHeap 0.6.4 first. From its checkout:
 
 ```sh
 cmake -S . -B build \
@@ -196,7 +224,7 @@ both host and device, including the proxy containers and host/device concurrent
 access to `unordered_map`. The complete nvcc test suite also passed
 `compute-sanitizer --tool memcheck` with zero errors across all 16 test
 binaries. The host-fallback test path is also covered by Valgrind with no
-definite leaks. The default suite contains 150 GoogleTest cases across 16 test
+definite leaks. The default suite contains 168 GoogleTest cases across 16 test
 binaries.
 
 The opt-in stress and sanitizer tiers are documented in
@@ -224,12 +252,14 @@ cmake --build build-bench --target custl_benchmark
 
 ## Examples
 
-[`examples/`](examples) separates 13 short host examples (each under 100 lines)
+[`examples/`](examples) separates 15 short host examples (each under 100 lines)
 in [`examples/host/`](examples/host) from the device examples in
 [`examples/device/`](examples/device). The host examples are introductory
-sequential-container, associative-container, bit/text, and adaptor exercises.
-The device examples include host-prepared device access, a pinned-stack variant
-of the vector example, a nested-container motif search, a concurrency example
+sequential-container, associative-container, bit/text, and adaptor exercises,
+plus a lazy range/view report and a typed-options example combining `variant`
+and integer `charconv`. The device examples include host-prepared device
+access, a pinned-stack variant of the vector example, a nested-container motif
+search, a group-policy score-filtering example, a concurrency example
 where 1024 threads append to one vector and the host sorts and verifies the
 result, and the four-scope `gradebook_thread`/`tile`/`block`/`grid` and
 `sieve_thread`/`tile`/`block`/`grid` families. The pinned-stack variant keeps
@@ -254,7 +284,7 @@ fails if a device symbol from another CUDA translation unit is not resolved.
 ## CMake integration
 
 ```cmake
-find_package(cu_stl 0.3.0 CONFIG REQUIRED)
+find_package(cu_stl 0.4.0 CONFIG REQUIRED)
 
 add_executable(my_app main.cu)
 target_link_libraries(my_app PRIVATE cu_stl::cu_stl)
@@ -382,35 +412,51 @@ may use `get()` but does not own it.
   `CU_STL_ENABLE_SYNCHRONIZATION=0` fixed consistently for the whole program.
 - `map` and `set` use a treap, giving expected `O(log n)` operations. They do
   not provide a worst-case complexity guarantee.
-- Node-handle `key()` is read-only, and unordered `merge` is limited to the
-  same container type. Cross-type ordered merge is available for
-  `map`/`multimap` and `set`/`multiset`.
-- The newer sequence/search/set/permutation device algorithms, together with
-  `accumulate`, `partial_sum`, and `adjacent_difference`, accept only
-  `device_single_thread`; requesting a group policy is a compile-time
-  `static_assert`. No group-policy parallel overlays are provided for those
-  operations.
-- `list::sort` and `forward_list::sort` are stable node-relinking insertion
-  sorts with `O(n^2)` worst-case cost. The host `nth_element` currently sorts
-  the full range rather than using an average-linear selection algorithm.
+- Cross-type merge is available for `map`/`multimap`, `set`/`multiset`,
+  `unordered_map`/`unordered_multimap`, and `unordered_set`/`unordered_multiset`,
+  including different hash and equality policies.
+- Most newer sequence/search/set/permutation device algorithms remain
+  `device_single_thread`-only and reject group policies with a static_assert.
+  The classic algorithms `is_partitioned`, `swap_ranges`, `replace_copy`,
+  `replace_copy_if`, `reverse_copy`, `remove_copy`, `remove_copy_if`, and
+  `partition_copy` have group-policy overloads; the compaction forms require
+  `device_scratch`. `accumulate`, `partial_sum`, and `adjacent_difference`
+  remain `device_single_thread`-only.
+- `list::sort` and `forward_list::sort` use stable node-relinking merge sorts
+  with `O(n log n)` worst-case cost. `nth_element` uses median-of-three
+  quickselect with average linear cost; adversarial inputs can approach
+  quadratic cost.
 - cuSTL exposes device-capable implementations rather than host-only
   standard-library forwarding headers or aliases. Host-only forwarding
   wrappers for facilities such as timekeeping, randomness, type-erased
   callables, floating-point formatting, and string parsing are intentionally
   not provided.
-- The utility layer is deliberately minimal: `optional` lacks
+- The utility layer retains deliberate gaps: `optional` lacks
   `bad_optional_access` and `value()` throws `std::out_of_range` on the host;
-  ranges are limited to `all`, `iota`, and `transform` without pipeline
-  adaptor composition.
+  ranges provide `all`, `iota`, `transform`, `filter`, `take`, `drop`, and
+  `reverse` without pipeline adaptor composition. `filter` and `take` are
+  forward-only views, `reverse` requires a bidirectional underlying range, and
+  the range overloads operate on lvalue ranges rather than owning rvalue ranges.
+  The concept layer covers the range-category, view, borrowed, common, sentinel,
+  and iterator concepts listed in the `<cu_stl/ranges>` table entry, but not the
+  complete C++20 concept hierarchy.
+- `<cu_stl/variant>` stores alternatives inline and is device-capable, but it
+  does not provide `bad_variant_access`, converting constructors between
+  different variant types, multi-variant `visit`, or the full standard
+  exception-safety model. Wrong-alternative access throws `std::out_of_range`
+  on the host and traps on the device.
+- Floating-point `charconv` overloads are not implemented. Integer
+  `to_chars`/`from_chars` are device-capable, use `cu_stl::errc`, and support
+  bases 2-36.
 - Custom allocators and some less commonly used STL member functions are not
-  implemented yet. Local bucket iterators for unordered containers are not
-  provided.
+  implemented yet.
 - `vector`, `list`, `forward_list`, `deque`, `map`, `multimap`, `set`,
   `multiset`, the unordered containers, `array`, `bitset`, `basic_string`,
   `vector<bool>`, and `basic_string_view` expose iterators and the common
   begin/end helpers. `forward_list` is forward-only. The unordered containers
-  do not provide local bucket iterators. Reverse iterators are cuSTL's
-  device-capable adapter rather than `std::reverse_iterator`.
+  provide bucket-local iteration. Reverse and move iterators currently use
+  cuSTL's adapters; standard `std::reverse_iterator` and `std::move_iterator`
+  are also device-usable and are aliasing candidates.
 - `basic_string` has no small-string optimization and no allocator. It allocates
   a managed character buffer for non-empty strings and is not ABI-compatible
   with `std::string`. `CharT` must be trivially copyable and trivially
@@ -442,9 +488,10 @@ sorting remains random-access. The exact-order `accumulate`, `partial_sum`, and
 `adjacent_difference` operations have serial `device_single_thread` overloads;
 group-policy calls are rejected by a static_assert. See the
 [device algorithm notes](docs/device-algorithms.md#next-work).
-Further possible targets include local bucket iteration for unordered
-containers, cross-type unordered merge, a fuller ranges/views/adaptor layer, and
-device-capable equivalents of currently absent host-only facilities. See the [design notes](docs/design.md) for the concurrency contract
+Further possible targets include completion of the ranges concept hierarchy and
+adaptor composition, and device-capable equivalents of currently absent
+host-only facilities. See the [design notes](docs/design.md) for the concurrency
+contract
 before planning concurrent use of any container.
 
 ## Author
@@ -478,9 +525,9 @@ The documentation site is published at
 <https://cbuchner1.github.io/cuSTL/>. It is built from the Markdown and Doxygen
 comments in this repository and is not versioned yet. The GitHub Actions
 documentation workflow builds the site on pull requests and uploads the HTML as
-the `docs-html` artifact. When the repository plan supports GitHub Pages and the
-`CU_STL_DEPLOY_PAGES` Actions variable is set to `true`, the workflow also
-deploys the `main` branch to GitHub Pages. A scheduled job checks external links.
+the `docs-html` artifact. Pushes to `main` automatically deploy the site to
+GitHub Pages; GitHub Pages and the `CU_STL_DEPLOY_PAGES` Actions variable are
+enabled. A scheduled job checks external links.
 
 - [Published documentation](https://cbuchner1.github.io/cuSTL/)
 - [Design notes and concurrency contract](docs/design.md)
@@ -489,6 +536,7 @@ deploys the `main` branch to GitHub Pages. A scheduled job checks external links
 - [Modern utility facilities](docs/modern-utilities.md)
 - [Numeric algorithms](docs/numeric.md)
 - [Device parallel algorithms](docs/device-algorithms.md)
+- [Standard library interoperability](docs/standard-library-interop.md)
 - [CUDAManagedHeap integration notes](docs/cudamanagedheap-integration.md)
 - [Testing tiers](docs/testing.md)
-- [CUDAManagedHeap 0.6.3 documentation](https://github.com/cbuchner1/CUDAManagedHeap)
+- [CUDAManagedHeap 0.6.4 documentation](https://github.com/cbuchner1/CUDAManagedHeap)

@@ -5,6 +5,7 @@
 #pragma once
 
 #include "detail/container_compare.hpp"
+#include "detail/container_erase.hpp"
 #include "detail/config.hpp"
 #include "detail/errors.hpp"
 #include "detail/synchronization.hpp"
@@ -876,6 +877,20 @@ namespace cu_stl
   {
     template<class T>
     struct is_ordered_container<vector<T>> : std::true_type {};
+  }
+
+  template<class T>
+  __host__ __device__ typename vector<T>::size_type erase(
+      vector<T>& container, const T& value)
+  {
+    return detail::erase_value(container, value);
+  }
+
+  template<class T, class Predicate>
+  __host__ __device__ typename vector<T>::size_type erase_if(
+      vector<T>& container, Predicate predicate)
+  {
+    return detail::erase_if_value(container, predicate);
   }
 } // namespace cu_stl
 
