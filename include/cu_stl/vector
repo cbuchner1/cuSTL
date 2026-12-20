@@ -31,7 +31,7 @@ namespace cu_stl
    * not use them concurrently with a mutation (see docs/design.md).
    */
   template<class T>
-  class vector : public cu_managed::Object
+  class vector : public cu_managed::HostFallbackObject
   {
   private:
     using storage_type = cu_managed::managed_raw_array<

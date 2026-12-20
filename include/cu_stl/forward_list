@@ -17,11 +17,11 @@
 namespace cu_stl
 {
   /**
-   * Singly-linked list. Nodes derive from cu_managed::Object and the container
+   * Singly-linked list. Nodes derive from cu_managed::HostFallbackObject and the container
    * itself is a managed object. Iterators are forward-only.
    */
   template<class T>
-  class forward_list : public cu_managed::Object
+  class forward_list : public cu_managed::HostFallbackObject
   {
   private:
     struct node_base
@@ -30,11 +30,11 @@ namespace cu_stl
       node_base* next = nullptr;
     };
 
-    struct node : node_base, cu_managed::Object
+    struct node : node_base, cu_managed::HostFallbackObject
     {
       template<class... Args>
       __host__ __device__ explicit node(Args&&... args)
-          : node_base(), cu_managed::Object(),
+          : node_base(), cu_managed::HostFallbackObject(),
             value(cu_stl::detail::forward<Args>(args)...)
       {
       }
@@ -143,22 +143,22 @@ namespace cu_stl
                   "heap alignment configured by cu_managed");
 
   public:
-    __host__ __device__ forward_list() : Object(), mutex_(), sentinel_(), size_(0) {}
+    __host__ __device__ forward_list() : cu_managed::HostFallbackObject(), mutex_(), sentinel_(), size_(0) {}
 
     __host__ __device__ explicit forward_list(size_type count)
-        : Object(), mutex_(), sentinel_(), size_(0)
+        : cu_managed::HostFallbackObject(), mutex_(), sentinel_(), size_(0)
     {
       resize_unlocked(count);
     }
 
     __host__ __device__ forward_list(size_type count, const T& value)
-        : Object(), mutex_(), sentinel_(), size_(0)
+        : cu_managed::HostFallbackObject(), mutex_(), sentinel_(), size_(0)
     {
       resize_unlocked(count, value);
     }
 
     __host__ forward_list(cu_stl::initializer_list<value_type> values)
-        : Object(), mutex_(), sentinel_(), size_(0)
+        : cu_managed::HostFallbackObject(), mutex_(), sentinel_(), size_(0)
     {
       for(const value_type& value : values)
         append_unlocked(value);
@@ -168,7 +168,7 @@ namespace cu_stl
              typename std::enable_if<!std::is_integral<InputIt>::value,
                                      int>::type = 0>
     __host__ __device__ forward_list(InputIt first, InputIt last)
-        : Object(), mutex_(), sentinel_(), size_(0)
+        : cu_managed::HostFallbackObject(), mutex_(), sentinel_(), size_(0)
     {
 #if defined(__CUDA_ARCH__)
       for(; first != last; ++first)
@@ -188,14 +188,14 @@ namespace cu_stl
     }
 
     __host__ __device__ forward_list(const forward_list& other)
-        : Object(), mutex_(), sentinel_(), size_(0)
+        : cu_managed::HostFallbackObject(), mutex_(), sentinel_(), size_(0)
     {
       detail::system_lock_guard guard(other.mutex_);
       copy_from_unlocked(other);
     }
 
     __host__ __device__ forward_list(forward_list&& other) noexcept
-        : Object(), mutex_(), sentinel_(), size_(0)
+        : cu_managed::HostFallbackObject(), mutex_(), sentinel_(), size_(0)
     {
       detail::system_lock_guard guard(other.mutex_);
       sentinel_.next = other.sentinel_.next;

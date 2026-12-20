@@ -24,7 +24,7 @@ namespace cu_stl
    * stored as const keys, so both iterator and const_iterator yield const Key&.
    */
   template<class Key, class Compare = less<Key>>
-  class set : public cu_managed::Object
+  class set : public cu_managed::HostFallbackObject
   {
   public:
     using key_type = Key;
@@ -57,10 +57,10 @@ namespace cu_stl
                   "alignment configured by cu_managed");
 
   public:
-    __host__ __device__ set() : Object(), mutex_(), tree_() {}
+    __host__ __device__ set() : cu_managed::HostFallbackObject(), mutex_(), tree_() {}
 
     __host__ __device__ explicit set(const Compare& compare)
-        : Object(), mutex_(), tree_(compare)
+        : cu_managed::HostFallbackObject(), mutex_(), tree_(compare)
     {
     }
 
@@ -84,7 +84,7 @@ namespace cu_stl
                                      int>::type = 0>
     __host__ __device__ set(InputIt first, InputIt last,
                               const Compare& compare)
-        : Object(), mutex_(), tree_(compare)
+        : cu_managed::HostFallbackObject(), mutex_(), tree_(compare)
     {
       for(; first != last; ++first)
         insert_unlocked(*first);

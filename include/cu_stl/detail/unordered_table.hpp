@@ -60,11 +60,11 @@ namespace cu_stl
     };
 
     template<class Value>
-    struct unordered_node : cu_managed::Object
+    struct unordered_node : cu_managed::HostFallbackObject
     {
       template<class... Args>
       __host__ __device__ explicit unordered_node(Args&&... args)
-          : cu_managed::Object(),
+          : cu_managed::HostFallbackObject(),
             value(cu_stl::detail::forward<Args>(args)...)
       {
       }
@@ -74,7 +74,7 @@ namespace cu_stl
     };
 
     template<class Value, class Key, class Hash, class KeyEqual, bool Multi>
-    class unordered_table : public cu_managed::Object
+    class unordered_table : public cu_managed::HostFallbackObject
     {
     private:
       using node = unordered_node<Value>;
@@ -286,7 +286,7 @@ namespace cu_stl
 
     public:
       __host__ __device__ unordered_table()
-          : Object(),
+          : cu_managed::HostFallbackObject(),
             buckets_(nullptr),
             bucket_count_(8),
             size_(0),
@@ -299,7 +299,7 @@ namespace cu_stl
       __host__ __device__ explicit unordered_table(
           size_type count, const Hash& hash = Hash(),
           const KeyEqual& equal = KeyEqual())
-          : Object(),
+          : cu_managed::HostFallbackObject(),
             buckets_(nullptr),
             bucket_count_(count == 0 ? 1 : count),
             size_(0),
@@ -311,7 +311,7 @@ namespace cu_stl
 
       __host__ __device__ unordered_table(const Hash& hash,
                                           const KeyEqual& equal)
-          : Object(),
+          : cu_managed::HostFallbackObject(),
             buckets_(nullptr),
             bucket_count_(8),
             size_(0),
@@ -322,7 +322,7 @@ namespace cu_stl
       }
 
       __host__ __device__ unordered_table(const unordered_table& other)
-          : Object(),
+          : cu_managed::HostFallbackObject(),
             buckets_(nullptr),
             bucket_count_(8),
             size_(0),
@@ -335,7 +335,7 @@ namespace cu_stl
       }
 
       __host__ __device__ unordered_table(unordered_table&& other)
-          : Object(),
+          : cu_managed::HostFallbackObject(),
             buckets_(nullptr),
             bucket_count_(8),
             size_(0),

@@ -20,10 +20,10 @@ namespace cu_stl
 {
   /**
    * Ordered key/value container that permits equivalent keys. Nodes are
-   * cu_managed::Object-derived and the container itself is a managed object.
+   * cu_managed::HostFallbackObject-derived and the container itself is a managed object.
    */
   template<class Key, class T, class Compare = less<Key>>
-  class multimap : public cu_managed::Object
+  class multimap : public cu_managed::HostFallbackObject
   {
   public:
     using key_type = Key;
@@ -74,10 +74,10 @@ namespace cu_stl
                   "alignment configured by cu_managed");
 
   public:
-    __host__ __device__ multimap() : Object(), mutex_(), tree_() {}
+    __host__ __device__ multimap() : cu_managed::HostFallbackObject(), mutex_(), tree_() {}
 
     __host__ __device__ explicit multimap(const Compare& compare)
-        : Object(), mutex_(), tree_(compare)
+        : cu_managed::HostFallbackObject(), mutex_(), tree_(compare)
     {
     }
 
@@ -101,7 +101,7 @@ namespace cu_stl
                                      int>::type = 0>
     __host__ __device__ multimap(InputIt first, InputIt last,
                               const Compare& compare)
-        : Object(), mutex_(), tree_(compare)
+        : cu_managed::HostFallbackObject(), mutex_(), tree_(compare)
     {
       for(; first != last; ++first)
         insert_unlocked(*first);

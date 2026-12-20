@@ -27,7 +27,7 @@ namespace cu_stl
    * random access is O(1).
    */
   template<class T>
-  class deque : public cu_managed::Object
+  class deque : public cu_managed::HostFallbackObject
   {
   private:
     using storage_type = cu_managed::managed_raw_array<

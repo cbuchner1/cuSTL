@@ -18,7 +18,7 @@ namespace cu_stl
   namespace detail
   {
     template<class Value>
-    struct treap_node : cu_managed::Object
+    struct treap_node : cu_managed::HostFallbackObject
     {
       template<class... Args>
       __host__ __device__ explicit treap_node(Args&&... args)

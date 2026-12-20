@@ -20,7 +20,7 @@ namespace cu_stl
    * allocation is performed after construction.
    */
   template<std::size_t N>
-  class bitset : public cu_managed::Object
+  class bitset : public cu_managed::HostFallbackObject
   {
   public:
     using size_type = std::size_t;
@@ -103,7 +103,7 @@ namespace cu_stl
     }
 
     __host__ __device__ bitset(const bitset& other)
-        : Object(), mutex_()
+        : cu_managed::HostFallbackObject(), mutex_()
     {
       detail::system_lock_guard guard(other.mutex_);
       for(size_type index = 0; index < words(); ++index)
@@ -111,7 +111,7 @@ namespace cu_stl
     }
 
     __host__ __device__ bitset(bitset&& other)
-        : Object(), mutex_()
+        : cu_managed::HostFallbackObject(), mutex_()
     {
       detail::system_lock_guard guard(other.mutex_);
       for(size_type index = 0; index < words(); ++index)

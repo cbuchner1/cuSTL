@@ -15,7 +15,7 @@ ranges/views layer, host algorithm and numeric subsets, and explicit
 cooperative device algorithms, with
 a C++20 baseline and CUDA 12.9. It builds with either nvcc or Clang as the CUDA
 compiler. Owning containers and their nodes derive from
-`cu_managed::Object`; `string_view` is a non-owning view. There are no standard
+`cu_managed::HostFallbackObject`; `string_view` is a non-owning view. There are no standard
 allocator template parameters: the managed heap is the storage policy, as
 requested for this project.
 
@@ -113,7 +113,7 @@ its own lock because its push/pop operations perform several element accesses
 as one logical operation. `string_view` is non-owning and does not lock.
 
 The mutex word lives in the container's managed allocation. It is
-`cu_managed::system_mutex` from CUDAManagedHeap 0.6.6. That mutex is implemented
+`cu_managed::system_mutex` from CUDAManagedHeap 0.7.0. That mutex is implemented
 through the public `system_atomic_ref<unsigned int, true>` facade, which uses
 `std::atomic_ref` on the host and `cuda::atomic_ref` with system scope on the
 device. Host contenders call `std::this_thread::yield()`; device contenders use
@@ -214,7 +214,7 @@ without allocation.
 
 ### list
 
-Doubly linked nodes. Each node derives from `cu_managed::Object` and is
+Doubly linked nodes. Each node derives from `cu_managed::HostFallbackObject` and is
 allocated with `new`; node allocation therefore follows the active heap from
 host or device. The list object itself also derives from `Object`. Member
 algorithms `sort`, `merge`, `splice`, `unique`, `remove`, `remove_if`, and
@@ -362,10 +362,10 @@ The containers expose `begin`/`end`, `cbegin`/`cend`, `rbegin`/`rend`, and
 `crbegin`/`crend` where the container supports them.
 
 Iterators and iterator adaptors are non-owning value types. They are not
-`cu_managed::Object`s: they do not own managed storage, are normally copied by
+`cu_managed::HostFallbackObject`s: they do not own managed storage, are normally copied by
 value, and must remain cheap and device-callable. Only owning containers and
-their individually allocated nodes derive from `cu_managed::Object`. Deriving
-an iterator from `cu_managed::Object` would route `new` to the managed heap and
+their individually allocated nodes derive from `cu_managed::HostFallbackObject`. Deriving
+an iterator from `cu_managed::HostFallbackObject` would route `new` to the managed heap and
 make the iterator non-trivially copyable, which is neither needed nor desirable.
 
 Reverse iteration uses `cu_stl::reverse_iterator` from `<cu_stl/iterator>`.
@@ -388,7 +388,7 @@ decrement. See the concurrency contract above.
   initialized before any container storage, node, or raw buffer is constructed.
   Host-only use may instead run without an active heap through the explicit
   host fallback described below; that mode is not device-capable.
-- cuSTL uses CUDAManagedHeap 0.6.6's lifetime helpers (`construct_at`, `destroy_at`,
+- cuSTL uses CUDAManagedHeap 0.7.0's lifetime helpers (`construct_at`, `destroy_at`,
   `destroy_range`, `relocate_construct`) and RAII storage
   (`managed_raw_array<T, allocation_fallback::host_malloc>`, which delegates to
   the new `managed_raw_allocation`) directly from `<cu_managed/memory>`. The
@@ -406,7 +406,7 @@ decrement. See the concurrency contract above.
   a host-malloc-backed buffer must be released on the host, matching upstream
   semantics.
 - The container object itself has no virtual destructor; delete through the
-  concrete type, not through `cu_managed::Object*` or a base container type.
+  concrete type, not through `cu_managed::HostFallbackObject*` or a base container type.
 - Element buffers, vector<bool> words, string storage, and unordered bucket
   arrays are owned by CUDAManagedHeap's `managed_raw_array`; list/tree/hash nodes
   are `Object` allocations. cuSTL does not use `std::unique_ptr` or

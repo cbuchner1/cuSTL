@@ -19,7 +19,7 @@ namespace cu_stl
 {
   /**
    * Non-owning view over a contiguous character range. A view is cheap to
-   * copy, does not derive from cu_managed::Object, and performs no locking;
+   * copy, does not derive from cu_managed::HostFallbackObject, and performs no locking;
    * its referent must outlive the view and must not be mutated while the view
    * is in use.
    */

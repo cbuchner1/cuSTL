@@ -52,7 +52,7 @@ headers follow the standard library spelling:
 #include <cu_stl/algorithm>
 ```
 
-Containers and their nodes derive from `cu_managed::Object`. There is no
+Containers and their nodes derive from `cu_managed::HostFallbackObject`. There is no
 standard allocator template parameter: element and node storage is allocated
 from the managed heap (through CUDAManagedHeap), not through a user-supplied
 allocator.
@@ -168,7 +168,7 @@ standard iterator adaptors are used directly where they are device-usable; see
 
 - CMake 3.20 or newer
 - C++20 host and device code (CUDA 12.9 is the tested CUDA release)
-- CUDAManagedHeap 0.6.6 installed as the CMake package `cu_managed`
+- CUDAManagedHeap 0.7.0 installed as the CMake package `cu_managed`
 - CUDA compute capability 7.0 or newer (CUDAManagedHeap requires system-scope
   atomics)
 - CUDAManagedHeap's normal toolchain requirements, including relocatable device
@@ -176,7 +176,7 @@ standard iterator adaptors are used directly where they are device-usable; see
 
 ## Building
 
-Install CUDAManagedHeap 0.6.6 first. From its checkout:
+Install CUDAManagedHeap 0.7.0 first. From its checkout:
 
 ```sh
 cmake -S . -B build \
@@ -477,13 +477,13 @@ may use `get()` but does not own it.
 - `deque` is a single managed ring buffer, not a block-map deque. Growth moves
   elements, so reallocation invalidates references and iterators; this is weaker
   than the reference-stability guarantee of `std::deque` at the two ends.
-- `array` derives from `cu_managed::Object` and carries a lock, so it is not an
+- `array` derives from `cu_managed::HostFallbackObject` and carries a lock, so it is not an
   aggregate like `std::array`. Exact-size brace construction is supported by a
   variadic constructor; `array<T, N> a{}` default-initializes the elements.
 - `vector<bool>` uses bit-packed storage and proxy references/iterators.
   `string_view` is a non-owning, unlocked view; the referenced characters must
   outlive it and must not be mutated concurrently.
-- The adaptors derive from `cu_managed::Object`. `stack` and `queue` delegate
+- The adaptors derive from `cu_managed::HostFallbackObject`. `stack` and `queue` delegate
   synchronization to their underlying container; `priority_queue` holds its own
   lock because a push or pop is a multi-step heap operation.
 - There are no virtual functions. CUDA host and device vtables are not
@@ -552,4 +552,4 @@ enabled. A scheduled job checks external links.
 - [Standard library interoperability](docs/standard-library-interop.md)
 - [CUDAManagedHeap integration notes](docs/cudamanagedheap-integration.md)
 - [Testing tiers](docs/testing.md)
-- [CUDAManagedHeap 0.6.6 documentation](https://github.com/cbuchner1/CUDAManagedHeap)
+- [CUDAManagedHeap 0.7.0 documentation](https://github.com/cbuchner1/CUDAManagedHeap)

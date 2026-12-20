@@ -21,7 +21,7 @@ namespace cu_stl
 {
   /**
    * Fixed-size container with inline storage. Like std::array, it performs no
-   * allocation; the difference is that it derives from cu_managed::Object and
+   * allocation; the difference is that it derives from cu_managed::HostFallbackObject and
    * serializes public operations so it fits the cuSTL host/device object model.
    *
    * The derived array is not an aggregate because of its Object base and lock.
@@ -29,7 +29,7 @@ namespace cu_stl
    *   cu_stl::array<int, 3> values{1, 2, 3};
    */
   template<class T, std::size_t N>
-  class array : public cu_managed::Object
+  class array : public cu_managed::HostFallbackObject
   {
   public:
     using value_type = T;

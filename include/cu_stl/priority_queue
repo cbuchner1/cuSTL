@@ -21,7 +21,7 @@ namespace cu_stl
    * operations that must be serialized as one logical operation.
    */
   template<class T, class Container = vector<T>, class Compare = less<T>>
-  class priority_queue : public cu_managed::Object
+  class priority_queue : public cu_managed::HostFallbackObject
   {
   private:
     struct state_type
@@ -44,7 +44,7 @@ namespace cu_stl
     }
 
     __host__ __device__ explicit priority_queue(state_type&& state)
-        : Object(),
+        : cu_managed::HostFallbackObject(),
           mutex_(),
           container_(detail::move(state.container)),
           compare_(detail::move(state.compare))
@@ -61,25 +61,25 @@ namespace cu_stl
     using difference_type = typename Container::difference_type;
 
     __host__ __device__ priority_queue()
-        : Object(), mutex_(), container_(), compare_()
+        : cu_managed::HostFallbackObject(), mutex_(), container_(), compare_()
     {
     }
 
     __host__ __device__ explicit priority_queue(const Compare& compare)
-        : Object(), mutex_(), container_(), compare_(compare)
+        : cu_managed::HostFallbackObject(), mutex_(), container_(), compare_(compare)
     {
     }
 
     __host__ __device__ priority_queue(const Compare& compare,
                                        const Container& container)
-        : Object(), mutex_(), container_(container), compare_(compare)
+        : cu_managed::HostFallbackObject(), mutex_(), container_(container), compare_(compare)
     {
       make_heap_unlocked();
     }
 
     __host__ __device__ priority_queue(const Compare& compare,
                                        Container&& container)
-        : Object(),
+        : cu_managed::HostFallbackObject(),
           mutex_(),
           container_(detail::move(container)),
           compare_(compare)

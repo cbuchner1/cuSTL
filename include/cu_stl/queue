@@ -19,7 +19,7 @@ namespace cu_stl
    * adaptor operation maps to one container operation.
    */
   template<class T, class Container = deque<T>>
-  class queue : public cu_managed::Object
+  class queue : public cu_managed::HostFallbackObject
   {
   public:
     using container_type = Container;
@@ -28,23 +28,23 @@ namespace cu_stl
     using reference = typename Container::reference;
     using const_reference = typename Container::const_reference;
 
-    __host__ __device__ queue() : Object(), c_() {}
+    __host__ __device__ queue() : cu_managed::HostFallbackObject(), c_() {}
 
     __host__ __device__ explicit queue(const Container& container)
-        : Object(), c_(container)
+        : cu_managed::HostFallbackObject(), c_(container)
     {
     }
 
     __host__ __device__ explicit queue(Container&& container)
-        : Object(), c_(detail::move(container))
+        : cu_managed::HostFallbackObject(), c_(detail::move(container))
     {
     }
 
-    __host__ __device__ queue(const queue& other) : Object(), c_(other.c_) {}
+    __host__ __device__ queue(const queue& other) : cu_managed::HostFallbackObject(), c_(other.c_) {}
 
     __host__ __device__ queue(queue&& other) noexcept(
         std::is_nothrow_move_constructible<Container>::value)
-        : Object(), c_(detail::move(other.c_))
+        : cu_managed::HostFallbackObject(), c_(detail::move(other.c_))
     {
     }
 

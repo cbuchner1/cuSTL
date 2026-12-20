@@ -22,13 +22,13 @@ namespace cu_stl
 {
   /**
    * Ordered key/value container backed by a treap in managed memory. Nodes are
-   * cu_managed::Object-derived, and the map itself is a managed object.
+   * cu_managed::HostFallbackObject-derived, and the map itself is a managed object.
    *
    * The treap is expected O(log n); see docs/design.md for the rationale and
    * for the limits of the synchronization model.
    */
   template<class Key, class T, class Compare = less<Key>>
-  class map : public cu_managed::Object
+  class map : public cu_managed::HostFallbackObject
   {
   public:
     using key_type = Key;
@@ -81,10 +81,10 @@ namespace cu_stl
                   "alignment configured by cu_managed");
 
   public:
-    __host__ __device__ map() : Object(), mutex_(), tree_() {}
+    __host__ __device__ map() : cu_managed::HostFallbackObject(), mutex_(), tree_() {}
 
     __host__ __device__ explicit map(const Compare& compare)
-        : Object(), mutex_(), tree_(compare)
+        : cu_managed::HostFallbackObject(), mutex_(), tree_(compare)
     {
     }
 
@@ -108,7 +108,7 @@ namespace cu_stl
                                      int>::type = 0>
     __host__ __device__ map(InputIt first, InputIt last,
                               const Compare& compare)
-        : Object(), mutex_(), tree_(compare)
+        : cu_managed::HostFallbackObject(), mutex_(), tree_(compare)
     {
       for(; first != last; ++first)
         insert_unlocked(*first);

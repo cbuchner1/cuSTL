@@ -149,7 +149,7 @@ namespace cu_stl
    * terminator, non-empty strings own a managed buffer.
    */
   template<class CharT, class Traits = char_traits<CharT>>
-  class basic_string : public cu_managed::Object
+  class basic_string : public cu_managed::HostFallbackObject
   {
   private:
     using storage_type = cu_managed::managed_raw_array<

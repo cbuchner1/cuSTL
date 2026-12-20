@@ -25,7 +25,7 @@ namespace cu_stl
    * the container's system lock.
    */
   template<>
-  class vector<bool> : public cu_managed::Object
+  class vector<bool> : public cu_managed::HostFallbackObject
   {
   public:
     using value_type = bool;

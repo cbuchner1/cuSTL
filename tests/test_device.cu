@@ -1264,7 +1264,7 @@ TEST(DeviceContainers, ConcurrentWrites)
   constexpr int thread_count = 256;
 
   // A container handed to the device must itself live in memory reachable from
-  // the device. Allocating it with new uses cu_managed::Object::operator new.
+  // the device. Allocating it with new uses cu_managed::HostFallbackObject::operator new.
   cu_stl::vector<int>* vector_values = new cu_stl::vector<int>();
   cu_stl::list<int>* list_values = new cu_stl::list<int>();
   cu_stl::map<int, int>* map_values = new cu_stl::map<int, int>();

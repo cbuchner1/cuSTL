@@ -1,6 +1,6 @@
 # CUDAManagedHeap integration
 
-cuSTL requires CUDAManagedHeap 0.6.6 exactly as the CMake package `cu_managed`.
+cuSTL requires CUDAManagedHeap 0.7.0 exactly as the CMake package `cu_managed`.
 That version provides the helper implementations cuSTL previously carried
 locally:
 
@@ -17,7 +17,7 @@ locally:
 
 ## System-scope atomics
 
-CUDAManagedHeap 0.6.6's public system-scope atomic facade has two modes:
+CUDAManagedHeap 0.7.0's public system-scope atomic facade has two modes:
 
 - `system_atomic_ref<T>` (`Local = true`, the default) uses
   `std::atomic_ref` on the host and `cuda::atomic_ref<T, thread_scope_system>`
@@ -26,7 +26,7 @@ CUDAManagedHeap 0.6.6's public system-scope atomic facade has two modes:
   unsigned allocator metadata. It is intentionally narrow.
 
 cuSTL does not currently use `system_atomic_ref` directly. Its only atomic
-consumer is `cu_managed::system_mutex`, which CUDAManagedHeap 0.6.6 implements
+consumer is `cu_managed::system_mutex`, which CUDAManagedHeap 0.7.0 implements
 through `system_atomic_ref<unsigned int, true>`; that is the correct layer for
 cuSTL's container lock. The `std::atomic<bool>` used by one host test to
 coordinate host threads intentionally remains a host-only test primitive.

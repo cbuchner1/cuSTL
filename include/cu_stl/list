@@ -21,15 +21,15 @@
 namespace cu_stl
 {
   /**
-   * Doubly-linked list. Each element lives in a cu_managed::Object-derived node,
+   * Doubly-linked list. Each element lives in a cu_managed::HostFallbackObject-derived node,
    * so node allocation and deallocation work from host and device code. The
-   * list object itself also derives from cu_managed::Object.
+   * list object itself also derives from cu_managed::HostFallbackObject.
    */
   template<class T>
-  class list : public cu_managed::Object
+  class list : public cu_managed::HostFallbackObject
   {
   private:
-    struct node : cu_managed::Object
+    struct node : cu_managed::HostFallbackObject
     {
       __host__ __device__ node() : value() {}
 

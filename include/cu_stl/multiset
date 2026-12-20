@@ -22,7 +22,7 @@ namespace cu_stl
    * Ordered set that permits equivalent keys.
    */
   template<class Key, class Compare = less<Key>>
-  class multiset : public cu_managed::Object
+  class multiset : public cu_managed::HostFallbackObject
   {
   public:
     using key_type = Key;
@@ -53,10 +53,10 @@ namespace cu_stl
                   "alignment configured by cu_managed");
 
   public:
-    __host__ __device__ multiset() : Object(), mutex_(), tree_() {}
+    __host__ __device__ multiset() : cu_managed::HostFallbackObject(), mutex_(), tree_() {}
 
     __host__ __device__ explicit multiset(const Compare& compare)
-        : Object(), mutex_(), tree_(compare)
+        : cu_managed::HostFallbackObject(), mutex_(), tree_(compare)
     {
     }
 
@@ -80,7 +80,7 @@ namespace cu_stl
                                      int>::type = 0>
     __host__ __device__ multiset(InputIt first, InputIt last,
                               const Compare& compare)
-        : Object(), mutex_(), tree_(compare)
+        : cu_managed::HostFallbackObject(), mutex_(), tree_(compare)
     {
       for(; first != last; ++first)
         insert_unlocked(*first);
