@@ -204,6 +204,10 @@ cudaError_t error = cu_stl::launch<cu_stl::execution::grid_scope>(
   cooperative launch for `grid_scope`.
 - `launch_ex<Scope>(kernel, grid, block, stream, dynamic_shared, args...)`
   adds explicit stream and shared-memory arguments.
+- `launch<Scope>(kernel, plan, args...)` accepts any launch-plan-like object
+  with public `grid` and `block` fields. The plan type is not coupled to
+  cuSTL; Jacusi's `LaunchPlan` or an application-owned plan can be passed
+  directly without adding a package dependency.
 
 The helper returns `cudaErrorNotSupported` when the device lacks cooperative
 launch and `cudaErrorInvalidConfiguration` when the grid exceeds the

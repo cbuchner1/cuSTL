@@ -7,9 +7,9 @@ cmake_minimum_required(VERSION 3.20)
 option(CU_STL_HOST_ONLY "Build cuSTL for host-only use without CUDA" OFF)
 
 if(CU_STL_HOST_ONLY)
-  project(cuSTL VERSION 0.4.0 LANGUAGES CXX)
+  project(cuSTL VERSION 0.5.0 LANGUAGES CXX)
 else()
-  project(cuSTL VERSION 0.4.0 LANGUAGES CXX CUDA)
+  project(cuSTL VERSION 0.5.0 LANGUAGES CXX CUDA)
 endif()
 
 include(GNUInstallDirs)
