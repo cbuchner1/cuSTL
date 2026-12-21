@@ -26,13 +26,13 @@ endif()
 # cu_managed_host (CPU-only). The exact release is part of the correctness/ABI
 # contract because the managed object and synchronization behavior is shared.
 if(CU_STL_HOST_ONLY)
-  find_package(cu_managed_host 0.7.0 EXACT CONFIG REQUIRED)
+  find_package(cu_managed_host 0.7.1 EXACT CONFIG REQUIRED)
 else()
-  find_package(cu_managed 0.7.0 EXACT CONFIG QUIET)
+  find_package(cu_managed 0.7.1 EXACT CONFIG QUIET)
   if(NOT cu_managed_FOUND)
     message(FATAL_ERROR
-      "CUDAManagedHeap 0.7.0 (CMake package 'cu_managed') was not found.\n"
-      "Build and install CUDAManagedHeap 0.7.0, then configure cuSTL with "
+      "CUDAManagedHeap 0.7.1 (CMake package 'cu_managed') was not found.\n"
+      "Build and install CUDAManagedHeap 0.7.1, then configure cuSTL with "
       "CMAKE_PREFIX_PATH pointing at that install prefix, for example:\n"
       "  cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/cu_managed/install\n"
       "If CUDAManagedHeap is a source checkout, its install target places the "
