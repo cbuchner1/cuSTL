@@ -74,4 +74,22 @@ namespace cu_stl
     return launch_ex<Scope>(kernel, grid, block, 0, 0,
                             cu_stl::forward<Args>(args)...);
   }
+
+  /**
+   * Launch from any launch-plan-like object exposing public grid and block
+   * fields. This deliberately imposes no dependency on the producer of the
+   * plan: Jacusi's LaunchPlan, an application-owned plan, or a cuSTL local
+   * plan can all be passed here.
+   */
+  template<class Scope, class Kernel, class Plan, class... Args>
+    requires requires(const Plan& plan) {
+      plan.grid;
+      plan.block;
+    }
+  __host__ cudaError_t launch(Kernel kernel, const Plan& plan,
+                              Args&&... args)
+  {
+    return launch_ex<Scope>(kernel, plan.grid, plan.block, 0, 0,
+                            cu_stl::forward<Args>(args)...);
+  }
 } // namespace cu_stl
