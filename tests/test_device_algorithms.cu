@@ -295,6 +295,16 @@ namespace
     cu_stl::transform(policy, input, input + count, output, times_two{});
   }
 
+  __global__ void dynamic_shared_kernel(int* output)
+  {
+    extern __shared__ int shared_values[];
+    if(threadIdx.x == 0)
+      shared_values[0] = 1234;
+    __syncthreads();
+    if(threadIdx.x == 0)
+      output[0] = shared_values[0];
+  }
+
   __global__ void tile_kernel(int* input, int count)
   {
     auto block = cg::this_thread_block();
@@ -1910,6 +1920,58 @@ TEST(DeviceAlgorithms, GridReductionsAndSearches)
   cudaFree(input);
   cudaFree(results);
   cudaFree(scratch);
+}
+
+TEST(DeviceAlgorithms, LaunchPlanOptionalDynamicSharedBytes)
+{
+  int device_count = 0;
+  if(cudaGetDeviceCount(&device_count) != cudaSuccess || device_count == 0)
+    GTEST_SKIP() << "no CUDA device";
+
+  int* output = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&output), sizeof(int)),
+            cudaSuccess);
+  output[0] = 0;
+
+  struct PlanWithShared
+  {
+    dim3 grid;
+    dim3 block;
+    std::size_t dynamicSharedBytes;
+  };
+  PlanWithShared with_shared{dim3(1), dim3(32), sizeof(int)};
+  ASSERT_EQ(cu_stl::launch<cu_stl::execution::block_scope>(
+                dynamic_shared_kernel, with_shared, output),
+            cudaSuccess);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  EXPECT_EQ(output[0], 1234);
+
+  struct PlanWithoutShared
+  {
+    dim3 grid;
+    dim3 block;
+  };
+  int* input = nullptr;
+  int* values = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&input),
+                              4 * sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&values),
+                              4 * sizeof(int)),
+            cudaSuccess);
+  for(int index = 0; index < 4; ++index)
+    input[index] = index;
+  PlanWithoutShared without_shared{dim3(1), dim3(32)};
+  ASSERT_EQ(cu_stl::launch<cu_stl::execution::block_scope>(
+                block_kernel, without_shared, input, values, 4),
+            cudaSuccess);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  for(int index = 0; index < 4; ++index)
+    EXPECT_EQ(values[index], (index + 1) * 2);
+
+  cudaFree(values);
+  cudaFree(input);
+  cudaFree(output);
 }
 
 TEST(DeviceAlgorithms, LaunchHelperErrorChecking)

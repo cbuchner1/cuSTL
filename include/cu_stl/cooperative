@@ -82,7 +82,9 @@ namespace cu_stl
    * Launch from any launch-plan-like object exposing public grid and block
    * fields. This deliberately imposes no dependency on the producer of the
    * plan: Jacusi's LaunchPlan, an application-owned plan, or a cuSTL local
-   * plan can all be passed here.
+   * plan can all be passed here. If the plan also exposes a
+   * `dynamicSharedBytes` field (as Jacusi's shared-memory-aware LaunchPlan
+   * does), that dynamic shared-memory request is forwarded automatically.
    */
   template<class Scope, class Kernel, class Plan, class... Args>
     requires requires(const Plan& plan) {
@@ -92,7 +94,13 @@ namespace cu_stl
   __host__ cudaError_t launch(Kernel kernel, const Plan& plan,
                               Args&&... args)
   {
-    return launch_ex<Scope>(kernel, plan.grid, plan.block, 0, 0,
+    std::size_t dynamic_shared = 0;
+    if constexpr (requires(const Plan& p) {
+        static_cast<std::size_t>(p.dynamicSharedBytes);
+      }) {
+      dynamic_shared = static_cast<std::size_t>(plan.dynamicSharedBytes);
+    }
+    return launch_ex<Scope>(kernel, plan.grid, plan.block, 0, dynamic_shared,
                             cu_stl::forward<Args>(args)...);
   }
 } // namespace cu_stl
