@@ -46,6 +46,20 @@
         "CU_STL_BUILD_EXAMPLES": "OFF",
         "CU_STL_BUILD_BENCHMARKS": "OFF"
       }
+    },
+    {
+      "name": "host-sanitize",
+      "displayName": "Host-only C++ build with ASan/UBSan",
+      "description": "Host-only C++ build with AddressSanitizer and UndefinedBehaviorSanitizer.",
+      "binaryDir": "${sourceDir}/build/host-sanitize",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CU_STL_HOST_ONLY": "ON",
+        "CU_STL_BUILD_TESTS": "ON",
+        "CU_STL_BUILD_EXAMPLES": "OFF",
+        "CU_STL_BUILD_BENCHMARKS": "OFF",
+        "CU_STL_ENABLE_CPU_SANITIZERS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -62,6 +76,11 @@
     {
       "name": "host",
       "configurePreset": "host",
+      "jobs": 2
+    },
+    {
+      "name": "host-sanitize",
+      "configurePreset": "host-sanitize",
       "jobs": 2
     }
   ],
@@ -89,6 +108,16 @@
     {
       "name": "host",
       "configurePreset": "host",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 1
+      }
+    },
+    {
+      "name": "host-sanitize",
+      "configurePreset": "host-sanitize",
       "output": {
         "outputOnFailure": true
       },

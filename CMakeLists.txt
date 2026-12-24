@@ -15,6 +15,24 @@ else()
   project(cuSTL VERSION 0.5.0 LANGUAGES CXX CUDA)
 endif()
 
+option(CU_STL_ENABLE_CPU_SANITIZERS
+  "Build host-only C++ targets with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+
+if(CU_STL_ENABLE_CPU_SANITIZERS)
+  if(NOT CU_STL_HOST_ONLY)
+    message(FATAL_ERROR
+      "CU_STL_ENABLE_CPU_SANITIZERS requires a host-only build; set CU_STL_HOST_ONLY=ON.")
+  endif()
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    message(FATAL_ERROR "CU_STL_ENABLE_CPU_SANITIZERS requires GCC or Clang.")
+  endif()
+  add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer
+                      -fno-sanitize-recover=undefined)
+  add_link_options(-fsanitize=address,undefined)
+  message(STATUS
+    "cuSTL: CPU sanitizers enabled (AddressSanitizer + UndefinedBehaviorSanitizer)")
+endif()
+
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 

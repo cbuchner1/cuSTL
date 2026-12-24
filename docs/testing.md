@@ -78,6 +78,35 @@ Memcheck is a memory-error check, not a complete race detector. Device-side
 racecheck primarily targets shared-memory hazards and is not a substitute for
 the container-lock contract or host-side stress testing.
 
+## CPU compiler sanitizers
+
+For a separate AddressSanitizer/UndefinedBehaviorSanitizer build of the
+host-only tests, use the `host-sanitize` preset or set
+`CU_STL_ENABLE_CPU_SANITIZERS=ON` together with `CU_STL_HOST_ONLY=ON`:
+
+```sh
+cmake --preset host-sanitize
+cmake --build --preset host-sanitize
+ctest --preset host-sanitize
+```
+
+This builds CPU C++ targets with `-fsanitize=address,undefined` and requires
+GCC or Clang. It is distinct from the run-time Valgrind tier below and from the
+CUDA compute-sanitizer targets.
+
+## CPU Valgrind tier
+
+For CPU-only host coverage, when `valgrind` is available CMake also defines an
+opt-in target that runs the host test binaries under Valgrind memcheck:
+
+```sh
+cmake --build build --target cu_stl_check_cpu_memcheck
+```
+
+It covers `test_algorithm`, `test_headers`, and `test_host_types`, and fails on
+definite leaks or memory errors. It is complementary to the CUDA
+compute-sanitizer targets and is not part of the default CTest run.
+
 ## CI note
 
 The project's GitHub-hosted runners have no GPU, so device stress and device

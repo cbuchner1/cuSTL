@@ -121,3 +121,26 @@ else()
   message(STATUS "compute-sanitizer not found; cu_stl sanitizer targets are unavailable")
 endif()
 endif()
+
+# Opt-in Valgrind memcheck targets for the CPU-only test executables.
+find_program(CU_STL_VALGRIND_EXECUTABLE NAMES valgrind)
+set(_custl_cpu_test_targets test_algorithm test_headers test_host_types)
+set(_custl_cpu_memcheck_commands)
+foreach(_custl_test IN LISTS _custl_cpu_test_targets)
+  if(TARGET ${_custl_test})
+    list(APPEND _custl_cpu_memcheck_commands
+      COMMAND "${CU_STL_VALGRIND_EXECUTABLE}" --tool=memcheck
+              --leak-check=full --errors-for-leak-kinds=definite
+              --error-exitcode=99 "$<TARGET_FILE:${_custl_test}>"
+              --gtest_color=no)
+  endif()
+endforeach()
+if(CU_STL_VALGRIND_EXECUTABLE AND _custl_cpu_memcheck_commands)
+  add_custom_target(cu_stl_check_cpu_memcheck
+    ${_custl_cpu_memcheck_commands}
+    DEPENDS test_algorithm test_headers test_host_types
+    USES_TERMINAL
+    VERBATIM)
+else()
+  message(STATUS "Valgrind not found; cu_stl_check_cpu_memcheck target is unavailable")
+endif()
