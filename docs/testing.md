@@ -68,6 +68,12 @@ The target covers all default tests plus the stress binary when
 `CU_STL_BUILD_STRESS_TESTS=ON`. It uses the `compute-sanitizer` found alongside
 the configured CUDA compiler.
 
+A matching opt-in target runs the same binaries under racecheck:
+
+```sh
+cmake --build build/stress --target cu_stl_check_racecheck
+```
+
 Memcheck is a memory-error check, not a complete race detector. Device-side
 racecheck primarily targets shared-memory hazards and is not a substitute for
 the container-lock contract or host-side stress testing.

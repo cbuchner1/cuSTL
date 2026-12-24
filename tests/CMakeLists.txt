@@ -105,7 +105,19 @@ if(CU_STL_COMPUTE_SANITIZER)
     DEPENDS ${CU_STL_TEST_TARGETS}
     USES_TERMINAL
     VERBATIM)
+  set(_custl_racecheck_commands)
+  foreach(_custl_test IN LISTS CU_STL_TEST_TARGETS)
+    list(APPEND _custl_racecheck_commands
+      COMMAND "${CU_STL_COMPUTE_SANITIZER}" --tool racecheck
+              --racecheck-report hazard --error-exitcode=99
+              "$<TARGET_FILE:${_custl_test}>" --gtest_color=no)
+  endforeach()
+  add_custom_target(cu_stl_check_racecheck
+    ${_custl_racecheck_commands}
+    DEPENDS ${CU_STL_TEST_TARGETS}
+    USES_TERMINAL
+    VERBATIM)
 else()
-  message(STATUS "compute-sanitizer not found; cu_stl_check_sanitizers target is unavailable")
+  message(STATUS "compute-sanitizer not found; cu_stl sanitizer targets are unavailable")
 endif()
 endif()
