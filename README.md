@@ -172,7 +172,7 @@ standard iterator adaptors are used directly where they are device-usable; see
 
 - CMake 3.20 or newer
 - C++20 host and device code (CUDA 12.9 is the tested CUDA release)
-- CUDAManagedHeap 0.7.2 installed as the CMake package `cu_managed`
+- CUDAManagedHeap 0.7.3 installed as the CMake package `cu_managed`
 - CUDA compute capability 7.0 or newer (CUDAManagedHeap requires system-scope
   atomics)
 - CUDAManagedHeap's normal toolchain requirements, including relocatable device
@@ -180,7 +180,7 @@ standard iterator adaptors are used directly where they are device-usable; see
 
 ## Building
 
-Install CUDAManagedHeap 0.7.2 first. From its checkout:
+Install CUDAManagedHeap 0.7.3 first. From its checkout:
 
 ```sh
 cmake -S . -B build \
@@ -578,4 +578,4 @@ enabled. A scheduled job checks external links.
 - [Standard library interoperability](docs/standard-library-interop.md)
 - [CUDAManagedHeap integration notes](docs/cudamanagedheap-integration.md)
 - [Testing tiers](docs/testing.md)
-- [CUDAManagedHeap 0.7.2 documentation](https://github.com/cbuchner1/CUDAManagedHeap)
+- [CUDAManagedHeap 0.7.3 documentation](https://github.com/cbuchner1/CUDAManagedHeap)
