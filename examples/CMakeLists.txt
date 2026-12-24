@@ -9,9 +9,14 @@ add_custom_target(cu_stl_examples_device)
 add_custom_target(cu_stl_examples)
 add_dependencies(cu_stl_examples cu_stl_examples_host cu_stl_examples_device)
 
+# An optional fourth argument sets the target's CU_STL_DEVICE_SCOPE_LOCKS
+# property before cu_stl_configure() selects the container-lock atomic scope.
 function(cu_stl_add_example category target source)
   add_executable(${target} ${source})
   target_link_libraries(${target} PRIVATE cu_stl::cu_stl)
+  if(ARGC GREATER 3)
+    cu_stl_set_device_scope_locks(${target} ${ARGV3})
+  endif()
   cu_stl_configure(${target} ${CU_STL_HEAP_PARAMETERS})
   add_dependencies(cu_stl_examples_${category} ${target})
 endfunction()
@@ -33,7 +38,7 @@ cu_stl_add_example(host custl_ranges_report_example host/ranges_report.cpp)
 cu_stl_add_example(host custl_typed_options_example host/typed_options.cpp)
 
 cu_stl_add_example(device custl_vector_example device/vector.cu)
-cu_stl_add_example(device custl_vector_pinned_stack_example device/vector_pinned_stack.cu)
+cu_stl_add_example(device custl_vector_pinned_stack_example device/vector_pinned_stack.cu ON)
 cu_stl_add_example(device custl_gradebook_thread_example device/gradebook_thread.cu)
 cu_stl_add_example(device custl_gradebook_tile_example device/gradebook_tile.cu)
 cu_stl_add_example(device custl_gradebook_block_example device/gradebook_block.cu)

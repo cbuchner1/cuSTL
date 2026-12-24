@@ -118,11 +118,15 @@ such comparisons are meaningful. Modern associative APIs include
 `<cu_stl/unordered_multiset>`, and `<cu_stl/priority_queue>` remain available
 as non-standard convenience headers.
 
-Container operations are available in host and device code. Host and device
-operations are serialized with a system-scope lock by default, so the containers
-can be used concurrently at operation granularity from host threads and CUDA
-threads. This is **not** a lock-free STL and it does not make references or
-iterators safe to use while another thread mutates the container. Algorithms
+Container operations are available in host and device code. Each owning
+container serializes operations with a per-container lock. The default lock uses
+system-scope atomics, so the containers can be used concurrently at operation
+granularity from host threads and CUDA threads. A target that only contends from
+one device can opt out of system-scope atomics with `CU_STL_DEVICE_SCOPE_LOCKS`;
+the lock still serializes operations, but its atomics are coherent only within
+one device. See the concurrency contract in the developer documentation. This is
+**not** a lock-free STL and it does not make references or iterators safe to use
+while another thread mutates the container. Algorithms
 in `<cu_stl/algorithm>` have host overloads that operate directly on iterators
 without acquiring container locks; device overloads use explicit execution
 policies. Initializer-list constructors and insert overloads are host-only
@@ -168,7 +172,7 @@ standard iterator adaptors are used directly where they are device-usable; see
 
 - CMake 3.20 or newer
 - C++20 host and device code (CUDA 12.9 is the tested CUDA release)
-- CUDAManagedHeap 0.7.1 installed as the CMake package `cu_managed`
+- CUDAManagedHeap 0.7.2 installed as the CMake package `cu_managed`
 - CUDA compute capability 7.0 or newer (CUDAManagedHeap requires system-scope
   atomics)
 - CUDAManagedHeap's normal toolchain requirements, including relocatable device
@@ -176,7 +180,7 @@ standard iterator adaptors are used directly where they are device-usable; see
 
 ## Building
 
-Install CUDAManagedHeap 0.7.1 first. From its checkout:
+Install CUDAManagedHeap 0.7.2 first. From its checkout:
 
 ```sh
 cmake -S . -B build \
@@ -275,9 +279,9 @@ access, a pinned-stack variant of the vector example, a nested-container motif
 search, a group-policy score-filtering example, a concurrency example
 where 1024 threads append to one vector and the host sorts and verifies the
 result, and the four-scope `gradebook_thread`/`tile`/`block`/`grid` and
-`sieve_thread`/`tile`/`block`/`grid` families. The pinned-stack variant keeps
-the vector object on a CUDA-mapped host stack but gives the kernel only the
-managed element pointers, avoiding device-side container locks. See the
+`sieve_thread`/`tile`/`block`/`grid` families. The pinned-stack variant opts out
+of system-scope container locks and uses device-scope atomics, so the kernel can
+call the vector's methods directly on the CUDA-mapped host object. See the
 [examples README](examples/README.md) for the
 list, caveats, and run commands. CMake provides separate aggregate targets:
 `cu_stl_examples_host`,
@@ -307,6 +311,21 @@ target_link_libraries(my_app PRIVATE cu_stl::cu_stl)
 # forwarded to cu_managed_configure().
 cu_stl_configure(my_app)
 ```
+
+The container lock uses system-scope atomics by default. To use device-scope
+atomics for one target, set its `CU_STL_DEVICE_SCOPE_LOCKS` target property before
+`cu_stl_configure()`:
+
+```cmake
+cu_stl_set_device_scope_locks(my_app ON)
+cu_stl_configure(my_app)
+```
+
+The `CU_STL_DEVICE_SCOPE_LOCKS` cache option selects the same scope for targets
+that do not override it. All translation units in one program must agree. In a
+host-only build the lock uses host atomics; there is no device-side atomic path.
+See [Choosing a lock scope](docs/design.md#choosing-a-lock-scope) for the
+measured tradeoff and guidance.
 
 `cu_stl_configure()` is the convenience wrapper around
 `cu_managed_configure()`, `cu_managed_enable_managed_objects()`, and
@@ -369,9 +388,10 @@ That variable affects only cuSTL's own targets; consumers still call
 ## Using the containers
 
 The managed heap must be initialized before constructing objects for device
-use. A container object that is passed to a kernel must itself live in
-managed memory; a stack object is host-only. `new` on an `Object`-derived class
-uses the managed heap when one is active.
+use. A container object that is passed to a kernel must itself live in managed
+memory. A normal stack object is host-only; the pinned-stack example is the
+exception, because it uses a CUDA-mapped pinned stack with device-scope locks.
+`new` on an `Object`-derived class uses the managed heap when one is active.
 
 ```cpp
 #include <cu_managed/host.hpp>
@@ -402,8 +422,11 @@ increment, is in [examples/device/vector.cu](examples/device/vector.cu).
 
 A container allocated on the host stack is fine for host-only use. For a
 device-visible object, use `new`, `cu_managed::make_host_unique<T>(...)`, or
-another allocation mechanism that places the object in managed memory. Do not
-destroy the heap while container objects or iterators still reference it.
+another allocation mechanism that places the object in managed memory. A
+container on a CUDA-mapped pinned stack can be device-visible when the target
+opts into device-scope locks; see
+[examples/device/vector_pinned_stack.cu](examples/device/vector_pinned_stack.cu).
+Do not destroy the heap while container objects or iterators still reference it.
 
 cuSTL itself does not use `std::unique_ptr` or `std::shared_ptr`. If you need a
 smart pointer for a managed container or other managed data, use the managed
@@ -421,8 +444,11 @@ may use `get()` but does not own it.
 - References, pointers, `data()`, and iterators are not individually
   synchronized. Do not hold them across a mutation by another thread.
 - Public operations are serialized; there is no parallel/readers-writer mode
-  yet. The lock can be compiled out for phase-separated use with
-  `CU_STL_ENABLE_SYNCHRONIZATION=0` fixed consistently for the whole program.
+  yet. The container lock uses system-scope atomics by default. A target can opt
+  out to device-scope atomics with `CU_STL_DEVICE_SCOPE_LOCKS`; this is faster
+  for device-only contention but is not coherent with host threads or other
+  devices. The setting must be consistent across every translation unit in a
+  program.
 - `map` and `set` use a treap, giving expected `O(log n)` operations. They do
   not provide a worst-case complexity guarantee.
 - Cross-type merge is available for `map`/`multimap`, `set`/`multiset`,
@@ -552,4 +578,4 @@ enabled. A scheduled job checks external links.
 - [Standard library interoperability](docs/standard-library-interop.md)
 - [CUDAManagedHeap integration notes](docs/cudamanagedheap-integration.md)
 - [Testing tiers](docs/testing.md)
-- [CUDAManagedHeap 0.7.1 documentation](https://github.com/cbuchner1/CUDAManagedHeap)
+- [CUDAManagedHeap 0.7.2 documentation](https://github.com/cbuchner1/CUDAManagedHeap)

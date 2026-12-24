@@ -21,6 +21,9 @@ function(cu_stl_add_test target)
     cu_stl::cu_stl
     GTest::gtest
     Threads::Threads)
+  # The suite validates the default host/device concurrency contract, so its
+  # targets stay on system-scope locks independently of the project-wide option.
+  cu_stl_set_device_scope_locks(${target} OFF)
   cu_stl_configure(${target} ${CU_STL_HEAP_PARAMETERS})
   add_test(NAME ${target} COMMAND ${target})
   set_tests_properties(${target} PROPERTIES

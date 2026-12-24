@@ -14,13 +14,15 @@
 #include <cu_managed/alignment.hpp>
 
 // cuSTL containers serialize public operations with a system-scope lock by
-// default. That lock makes a container safe for concurrent host threads and
-// CUDA threads at operation granularity. Defining this to 0 removes the lock
-// for phase-separated or externally synchronized use. The setting must be the
-// same in every translation unit of a program and should be fixed with a
-// target-wide compile definition.
-#ifndef CU_STL_ENABLE_SYNCHRONIZATION
-#define CU_STL_ENABLE_SYNCHRONIZATION 1
+// default, making a container safe for concurrent host threads and CUDA
+// threads at operation granularity. Defining this to 1 replaces the
+// per-container system-scope lock with a device-scope lock. That is an opt-out
+// for device-only contention: it is faster where supported, but it is not
+// coherent with host threads or other devices. The setting must be the same in
+// every translation unit of a program and should be fixed with a target-wide
+// compile definition.
+#ifndef CU_STL_DEVICE_SCOPE_LOCKS
+#define CU_STL_DEVICE_SCOPE_LOCKS 0
 #endif
 
 // Containers are intentionally non-virtual. A CUDA object's vtable is not
@@ -28,5 +30,5 @@
 // rather than an oversight.
 
 #define CU_STL_VERSION_MAJOR 0
-#define CU_STL_VERSION_MINOR 1
+#define CU_STL_VERSION_MINOR 5
 #define CU_STL_VERSION_PATCH 0

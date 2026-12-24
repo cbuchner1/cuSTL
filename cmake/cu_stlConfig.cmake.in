@@ -6,13 +6,19 @@
 
 include(CMakeFindDependencyMacro)
 if(@CU_STL_HOST_ONLY@)
-  find_dependency(cu_managed_host 0.7.1 EXACT CONFIG)
+  find_dependency(cu_managed_host 0.7.2 EXACT CONFIG)
 else()
   find_dependency(CUDAToolkit)
-  find_dependency(cu_managed 0.7.1 EXACT CONFIG)
+  find_dependency(cu_managed 0.7.2 EXACT CONFIG)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/cu_stlTargets.cmake")
+
+if(NOT DEFINED CU_STL_DEVICE_SCOPE_LOCKS)
+  set(CU_STL_DEVICE_SCOPE_LOCKS @CU_STL_DEVICE_SCOPE_LOCKS@ CACHE BOOL
+      "Use device-scope atomics for cuSTL container locks instead of system-scope atomics")
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/cu_stlHelpers.cmake")
 
 check_required_components(cu_stl)

@@ -17,7 +17,7 @@ namespace cu_stl
   /** \brief Hash-table set that permits equivalent keys.
    *
    * The elements and bucket storage are managed. Public operations use the
-   * container's system-scope lock; see docs/design.md for the concurrency
+   * container lock; see docs/design.md for the concurrency
    * contract.
    */
   template<class Key, class Hash = hash<Key>,
@@ -168,14 +168,14 @@ __host__ __device__ iterator insert(const value_type& value)
     }
     __host__ __device__ node_type extract(const_iterator position)
     {
-      detail::system_lock_guard guard(this->mutex_);
+      detail::lock_guard guard(this->mutex_);
       raw_node_type* target = this->extract_node_unlocked(position);
       return node_type(target);
     }
 
     __host__ __device__ node_type extract(const key_type& key)
     {
-      detail::system_lock_guard guard(this->mutex_);
+      detail::lock_guard guard(this->mutex_);
       raw_node_type* target = this->extract_node_unlocked(key);
       return node_type(target);
     }
@@ -185,7 +185,7 @@ __host__ __device__ iterator insert(const value_type& value)
       if(handle.empty())
         return this->end_unlocked();
       raw_node_type* node = handle.release();
-      detail::system_lock_guard guard(this->mutex_);
+      detail::lock_guard guard(this->mutex_);
       return this->insert_multi_node_unlocked(node);
     }
 

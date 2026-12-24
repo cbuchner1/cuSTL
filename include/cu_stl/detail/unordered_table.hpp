@@ -330,7 +330,7 @@ namespace cu_stl
             hash_(),
             equal_()
       {
-        detail::system_lock_guard guard(other.mutex_);
+        detail::lock_guard guard(other.mutex_);
         copy_from_unlocked(other);
       }
 
@@ -343,7 +343,7 @@ namespace cu_stl
             hash_(),
             equal_()
       {
-        detail::system_lock_guard guard(other.mutex_);
+        detail::lock_guard guard(other.mutex_);
         bucket_storage_ = detail::move(other.bucket_storage_);
         buckets_ = other.buckets_;
         bucket_count_ = other.bucket_count_;
@@ -368,7 +368,7 @@ namespace cu_stl
       {
         if(this != &other)
         {
-          detail::dual_system_lock guard(mutex_, other.mutex_);
+          detail::dual_lock guard(mutex_, other.mutex_);
           unordered_table replacement;
           replacement.copy_from_unlocked(other);
           swap_unlocked(replacement);
@@ -381,7 +381,7 @@ namespace cu_stl
       {
         if(this != &other)
         {
-          detail::dual_system_lock guard(mutex_, other.mutex_);
+          detail::dual_lock guard(mutex_, other.mutex_);
           clear_nodes_unlocked();
           deallocate_buckets_unlocked();
           bucket_storage_ = detail::move(other.bucket_storage_);
@@ -403,26 +403,26 @@ namespace cu_stl
       {
         if(this != &other)
         {
-          detail::dual_system_lock guard(mutex_, other.mutex_);
+          detail::dual_lock guard(mutex_, other.mutex_);
           swap_unlocked(other);
         }
       }
 
       __host__ __device__ size_type size() const noexcept
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return size_;
       }
 
       __host__ __device__ bool empty() const noexcept
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return size_ == 0;
       }
 
       __host__ __device__ iterator begin() noexcept
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         if(buckets_ == nullptr)
           return end_unlocked();
         for(size_type index = 0; index < bucket_count_; ++index)
@@ -433,7 +433,7 @@ namespace cu_stl
 
       __host__ __device__ const_iterator begin() const noexcept
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         if(buckets_ == nullptr)
           return end_unlocked();
         for(size_type index = 0; index < bucket_count_; ++index)
@@ -449,13 +449,13 @@ namespace cu_stl
 
       __host__ __device__ iterator end() noexcept
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return end_unlocked();
       }
 
       __host__ __device__ const_iterator end() const noexcept
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return end_unlocked();
       }
 
@@ -466,21 +466,21 @@ namespace cu_stl
 
       __host__ __device__ local_iterator begin(size_type bucket_index) noexcept
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return local_begin_unlocked(bucket_index);
       }
 
       __host__ __device__ const_local_iterator begin(
           size_type bucket_index) const noexcept
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return local_begin_unlocked(bucket_index);
       }
 
       __host__ __device__ local_iterator end(size_type bucket_index) noexcept
       {
         (void)bucket_index;
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return local_iterator(nullptr, this);
       }
 
@@ -488,14 +488,14 @@ namespace cu_stl
           size_type bucket_index) const noexcept
       {
         (void)bucket_index;
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return const_local_iterator(nullptr, this);
       }
 
       __host__ __device__ const_local_iterator cbegin(
           size_type bucket_index) const noexcept
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return local_begin_unlocked(bucket_index);
       }
 
@@ -503,13 +503,13 @@ namespace cu_stl
           size_type bucket_index) const noexcept
       {
         (void)bucket_index;
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return const_local_iterator(nullptr, this);
       }
 
       __host__ __device__ void clear() noexcept
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         clear_nodes_unlocked();
       }
 
@@ -520,20 +520,20 @@ namespace cu_stl
 
       __host__ __device__ float max_load_factor() const noexcept
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return max_load_factor_;
       }
 
       __host__ __device__ void max_load_factor(float factor) noexcept
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         if(factor > 0.0f)
           max_load_factor_ = factor;
       }
 
       __host__ __device__ float load_factor() const noexcept
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         if(bucket_count_ == 0)
           return 0.0f;
         return static_cast<float>(size_) /
@@ -542,13 +542,13 @@ namespace cu_stl
 
       __host__ __device__ size_type bucket_count() const noexcept
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return bucket_count_;
       }
 
       __host__ __device__ size_type bucket(const key_type& key) const
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         if(bucket_count_ == 0)
           return 0;
         return hash_(key) % bucket_count_;
@@ -557,7 +557,7 @@ namespace cu_stl
       __host__ __device__ size_type bucket_size(
           size_type bucket_index) const
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         if(buckets_ == nullptr || bucket_index >= bucket_count_)
           return 0;
         size_type count = 0;
@@ -574,13 +574,13 @@ namespace cu_stl
 
       __host__ __device__ void rehash(size_type count)
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         rehash_unlocked(count);
       }
 
       __host__ __device__ void reserve(size_type count)
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         if(count == 0)
           return;
         const float load =
@@ -592,32 +592,32 @@ namespace cu_stl
 
       __host__ __device__ hasher hash_function() const
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return hash_;
       }
 
       __host__ __device__ key_equal key_eq() const
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return equal_;
       }
 
       __host__ __device__ iterator find(const key_type& key)
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return find_unlocked(key);
       }
 
       __host__ __device__ const_iterator find(
           const key_type& key) const
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return find_const_unlocked(key);
       }
 
       __host__ __device__ size_type count(const key_type& key) const
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         if(buckets_ == nullptr)
           return 0;
         const size_type bucket = hash_(key) % bucket_count_;
@@ -639,7 +639,7 @@ namespace cu_stl
       __host__ __device__ cu_stl::pair<iterator, iterator> equal_range(
           const key_type& key)
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         iterator first = find_unlocked(key);
         if(first == end_unlocked())
           return cu_stl::pair<iterator, iterator>(first, first);
@@ -653,7 +653,7 @@ namespace cu_stl
       __host__ __device__ cu_stl::pair<const_iterator, const_iterator>
       equal_range(const key_type& key) const
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         const_iterator first = find_const_unlocked(key);
         if(first == end_unlocked())
           return cu_stl::pair<const_iterator, const_iterator>(first, first);
@@ -666,19 +666,19 @@ namespace cu_stl
 
       __host__ __device__ iterator erase(iterator position)
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return erase_iterator_unlocked(position);
       }
 
       __host__ __device__ iterator erase(const_iterator position)
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return erase_iterator_unlocked(position);
       }
 
       __host__ __device__ iterator erase(iterator first, iterator last)
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         while(first != last)
           first = erase_iterator_unlocked(first);
         return first;
@@ -687,7 +687,7 @@ namespace cu_stl
       __host__ __device__ iterator erase(const_iterator first,
                                          const_iterator last)
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         iterator current = iterator(
             const_cast<node*>(first.node_), this, first.bucket_);
         while(current != last)
@@ -697,7 +697,7 @@ namespace cu_stl
 
       __host__ __device__ size_type erase(const key_type& key)
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         if(buckets_ == nullptr)
           return 0;
         const size_type bucket = hash_(key) % bucket_count_;
@@ -777,14 +777,14 @@ namespace cu_stl
       __host__ __device__ cu_stl::pair<iterator, bool> insert_unique(
           const value_type& value)
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return insert_unique_unlocked(value);
       }
 
       __host__ __device__ cu_stl::pair<iterator, bool> insert_unique(
           value_type&& value)
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return insert_unique_unlocked(detail::move(value));
       }
 
@@ -792,26 +792,26 @@ namespace cu_stl
       __host__ __device__ cu_stl::pair<iterator, bool> emplace_unique(
           Args&&... args)
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return emplace_unique_unlocked(detail::forward<Args>(args)...);
       }
 
       __host__ __device__ iterator insert_multi(const value_type& value)
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return insert_multi_unlocked(value);
       }
 
       __host__ __device__ iterator insert_multi(value_type&& value)
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return insert_multi_unlocked(detail::move(value));
       }
 
       template<class... Args>
       __host__ __device__ iterator emplace_multi(Args&&... args)
       {
-        detail::system_lock_guard guard(mutex_);
+        detail::lock_guard guard(mutex_);
         return emplace_multi_unlocked(detail::forward<Args>(args)...);
       }
 
@@ -914,7 +914,7 @@ namespace cu_stl
         return iterator(inserted, this, bucket);
       }
 
-      mutable detail::system_mutex mutex_;
+      mutable detail::mutex mutex_;
 
     private:
       using bucket_storage_type = cu_managed::managed_raw_array<

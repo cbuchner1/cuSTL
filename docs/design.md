@@ -62,7 +62,8 @@ cuSTL exposes facilities that are implemented for device use. See
 - Container methods can be compiled for host and device and called from both.
 - Multiple host threads and multiple CUDA threads can mutate the same container
   safely when the container serializes its public operations. The first
-  implementation does exactly that with a system-scope lock.
+  implementation does exactly that with a per-container lock; system-scope
+  atomics are the default, and a target may opt out to device-scope atomics.
 - A concurrent reader can take a consistent snapshot by copying the container.
   The copy constructor locks the source for the duration of the copy.
 
@@ -88,9 +89,10 @@ cuSTL exposes facilities that are implemented for device use. See
   allocation/construction failure throws as usual.
 - Virtual dispatch across the host/device boundary. cuSTL containers have no
   virtual functions; CUDA host and device vtables are separate objects.
-- A portable, standard C++ concurrency guarantee for the lock itself. The lock
-  depends on CUDA system-scope atomics and concurrent managed-memory access.
-  CUDAManagedHeap already makes that requirement for its own heap metadata.
+- A portable, standard C++ concurrency guarantee for the lock itself. The
+  default lock depends on CUDA system-scope atomics and concurrent
+  managed-memory access. CUDAManagedHeap already makes that requirement for its
+  own heap metadata.
 
 **Practical recommendation**
 
@@ -103,23 +105,24 @@ the ordinary STL reference/iterator interface safe after the call returns.
 
 ## Concurrency contract
 
-The default configuration (`CU_STL_ENABLE_SYNCHRONIZATION=1`) serializes every
-public container method, on both sides. Each owning container (`vector`, `vector<bool>`, `list`, `forward_list`,
-`deque`, `map`, `multimap`, `set`, `multiset`, the four unordered containers,
-`array`, `bitset`, `basic_string`, and `priority_queue`) has a
-`cu_managed::system_mutex` member; container state is protected by it. `stack`
-and `queue` delegate to their underlying container. `priority_queue` also has
-its own lock because its push/pop operations perform several element accesses
-as one logical operation. `string_view` is non-owning and does not lock.
+The default configuration (`CU_STL_DEVICE_SCOPE_LOCKS=0`) serializes every
+public container method, on both sides. Each owning container (`vector`,
+`vector<bool>`, `list`, `forward_list`, `deque`, `map`, `multimap`, `set`,
+`multiset`, the four unordered containers, `array`, `bitset`, `basic_string`,
+and `priority_queue`) has a `cu_stl::detail::mutex` member; container state is
+protected by it. `stack` and `queue` delegate to their underlying container.
+`priority_queue` also has its own lock because its push/pop operations perform
+several element accesses as one logical operation. `string_view` is non-owning
+and does not lock.
 
-The mutex word lives in the container's managed allocation. It is
-`cu_managed::system_mutex` from CUDAManagedHeap 0.7.1. That mutex is implemented
-through the public `system_atomic_ref<unsigned int, true>` facade, which uses
-`std::atomic_ref` on the host and `cuda::atomic_ref` with system scope on the
-device. Host contenders call `std::this_thread::yield()`; device contenders use
-a short `__nanosleep` backoff on SM 7x and newer.
+The mutex word lives in the container object, which is usually in managed
+memory. By default `cu_stl::detail::mutex` aliases `cu_managed::system_mutex`
+from CUDAManagedHeap 0.7.2. That mutex uses `std::atomic_ref` on the host and
+`cuda::atomic_ref` with `cuda::thread_scope_system` on the device. Host
+contenders call `std::this_thread::yield()`; device contenders use a short
+`__nanosleep` backoff on SM 7x and newer.
 
-What is safe:
+What is safe in the default configuration:
 
 - Concurrent calls to methods on the same container, including `push_back`,
   `insert`, `erase`, `operator[]` invocation, `clear`, `size`, `copy`, move, and
@@ -137,8 +140,9 @@ What is not safe:
   or `at()`).
 - Concurrent iteration over the same container without external
   synchronization.
-- Using a container object through a device pointer when the object itself was
-  allocated on the host stack or with ordinary malloc.
+- Using a host-stack container through a device pointer. The pinned-stack
+  example is the deliberate exception: it runs on a CUDA-mapped pinned stack and
+  opts into device-scope locks, and the host and device phases do not overlap.
 - Calling a blocking CUDA API (for example `cudaDeviceSynchronize`) while an
   internal lock could be held. cuSTL never does this inside an operation, but
   an application that blocks while a GPU thread waits for the lock can stall or
@@ -152,235 +156,85 @@ guarantee. If a CUDA kernel traps while holding the lock, the container can
 remain locked; after a kernel trap the CUDA context is already in an error
 state, so do not reuse the container.
 
-For phase-separated use, exploit the ordinary host/device synchronization
-boundaries and optionally compile the lock out:
+### Device-scope opt-out
+
+When the only contention is among threads on one device, define
+`CU_STL_DEVICE_SCOPE_LOCKS=1` to replace the system-scope lock with a
+cuSTL-local lock that uses `cuda::thread_scope_device` on the device and
+`std::atomic_ref` on the host. Locking is still performed; only the atomic scope
+changes. The device-side lock is faster where supported, but it is not coherent
+with host threads or with other devices. Host and device phases must not access
+the same container concurrently, and a container must not be shared concurrently
+between devices. Ordinary host/device synchronization boundaries still apply.
+
+A target can select the device-scope lock through CMake:
 
 ```cmake
-target_compile_definitions(my_app PRIVATE CU_STL_ENABLE_SYNCHRONIZATION=0)
+cu_stl_set_device_scope_locks(my_app ON)  # call before cu_stl_configure()
+cu_stl_configure(my_app)
 ```
 
-That setting must be identical in every translation unit of the process. It is
-not an allocator or ABI switch, but changing it changes the lock behavior and
-violates ODR if mixed.
+The `CU_STL_DEVICE_SCOPE_LOCKS` target property is the underlying switch, and
+the cache option of the same name provides the project-wide default. Callers
+that do not use `cu_stl_configure()` can define
+`CU_STL_DEVICE_SCOPE_LOCKS=1` directly. The setting must be identical in every
+translation unit of a program. A per-target override is safe only when the
+target is a separate final program, as with the pinned-stack example, or when
+every shared object loaded into the process makes the same choice.
 
 Lock coverage is consistent across the library. Every public method that reads
-or writes mutable container state acquires the container's system mutex.
-Methods that deliberately do not lock either read only immutable state (fixed
-extents, and sentinel-only `end()` in `list`, `forward_list`, and the tree
-containers), or they return handles—iterators, references, `data()` pointers,
-and `string_view`—whose use lies outside the operation and is unsafe during a
+or writes mutable container state acquires the container lock. Methods that
+deliberately do not lock either read only immutable state (fixed extents, and
+sentinel-only `end()` in `list`, `forward_list`, and the tree containers), or
+they return handles—iterators, references, `data()` pointers, and
+`string_view`—whose use lies outside the operation and is unsafe during a
 concurrent mutation. `stack` and `queue` delegate locking to their underlying
 container. Algorithm overloads acquire no container lock; they operate on
 iterators and inherit the iterator/reference caveat. `string_view` is a
-non-owning, unlocked view; concurrent reads are safe
-only while the referenced storage is not mutated.
+non-owning, unlocked view; concurrent reads are safe.
 
-## Data structures
+### Choosing a lock scope
 
-### vector
+The choice is a correctness decision first and a performance decision second.
 
-Contiguous managed storage with size and capacity. The element buffer is owned
-by `cu_managed::managed_raw_array<T, allocation_fallback::host_malloc>` and the
-container keeps only a non-owning view into it. Growth allocates a new managed
-block, relocates elements with `std::is_nothrow_move_constructible` / copy
-fallback, then releases the old block. `insert` and `erase` currently build a
-new block rather than shifting in place; this keeps exception safety simple at
-the cost of extra allocation. Capacity is retained by `erase`.
+Keep the default system-scope lock when:
 
-### vector<bool>
+- host threads and CUDA threads may access the same container concurrently;
+- a container may be accessed from more than one device;
+- host and device phases are not separated by an explicit synchronization
+  boundary that gives one side exclusive access; or
+- the target is shared code whose consumers may use either pattern.
 
-A bit-packed specialization stored in 64-bit words owned by
-`managed_raw_array<std::uint64_t, host_malloc>`. References and iterators are
-proxies that read and write through the container lock. The container provides
-the same core operations as `vector<T>`; the proxy reference distinguishes
-`operator[]`/`front`/`back` from the const overloads that return `bool`.
+Use the device-scope opt-out only when all contention is confined to one device
+and host/device phases are separated by synchronization. It is useful for
+device-only hot loops and for a container that lives on a CUDA-mapped pinned
+stack, as in `examples/device/vector_pinned_stack.cu`.
 
-### bitset
+Measurements on a TITAN V (sm_70) with CUDA 12.9 used a standalone benchmark of
+the `Stress.MultiBlockVectorPushBack` kernel shape: four blocks of 256 threads
+each push one element into a reserved `vector<int>`, with 500 kernel launches
+per run. Three runs produced:
 
-Fixed-size `std::bitset`-style container with an inline array of 64-bit words.
-No allocation occurs after construction. Element access returns a proxy that
-reads and writes through the bitset lock; whole-container operations support
-tests, bitwise operators, shifts, count/any/none/all, and comparison.
+| lock scope | mean per launch | median | relative throughput |
+| --- | --- | --- | --- |
+| system-scope (default) | 2.63 ms | 2.59 ms | 1.0x |
+| device-scope | 1.18 ms | 1.17 ms | 2.24x |
 
-### forward_list
+The system-scope lock took about 2.24 times as long as the device-scope lock for
+this device-only, highly contended workload, a reduction of roughly 55% in
+kernel time with device-scope. Host-only contention is not affected by this
+comparison because both configurations use `std::atomic_ref` on the host.
+Host/device concurrent stress cannot be run with device-scope locks because they
+are not coherent across the host/device boundary.
 
-Singly-linked nodes allocated with `Object::new`. The container stores a
-sentinel and a cached size. Iterators are forward-only; `before_begin`,
-`insert_after`, `emplace_after`, `erase_after`, front operations, resize,
-remove, remove_if, `sort`, `merge`, `splice_after`, `unique`, `reverse`,
-copy/move, and swap are provided. `sort` uses a stable node-relinking merge
-sort with `O(n log n)` worst-case cost; `merge` and `splice_after` relink nodes
-without allocation.
-
-### list
-
-Doubly linked nodes. Each node derives from `cu_managed::HostFallbackObject` and is
-allocated with `new`; node allocation therefore follows the active heap from
-host or device. The list object itself also derives from `Object`. Member
-algorithms `sort`, `merge`, `splice`, `unique`, `remove`, `remove_if`, and
-`reverse` are provided. `sort` is a stable node-relinking merge sort with
-`O(n log n)` worst-case cost; `merge` and `splice` relink nodes without allocation.
-
-### map, set, multimap, and multiset
-
-All four use a treap (`detail/treap.hpp`). Insertion uses split/merge and
-deletion merges the two child subtrees, so nodes are moved structurally and a
-`cu_stl::pair<const Key, T>` or const set key never has to be assigned. `multimap`
-and `multiset` store duplicate keys as separate nodes and expose `count` and
-`equal_range`. Expected cost is `O(log n)`; the public API does not promise
-worst-case `O(log n)` in the way a red-black tree would. If worst-case
-guarantees matter more than implementation simplicity, replace the treap with
-an AVL or red-black tree behind the existing container interfaces.
-
-### Unordered containers
-
-`unordered_map`, `unordered_set`, and their multi variants use a separate
-`managed_raw_array<node*, host_malloc>` bucket array plus `Object`-allocated
-nodes. Rehashing re-links nodes into a new bucket array. Equivalent keys in the
-multi variants are kept adjacent so `equal_range` returns a contiguous range.
-The containers provide `find`, `count`, `contains`, `equal_range`, `erase`
-(single iterator, range, and key), `clear`, `reserve`, `rehash`, load-factor
-accessors, and the standard insert/emplace entry points. Average complexity is
-`O(1)`; there is no worst-case guarantee. Local bucket iterators are not
-implemented.
-
-The key comparator defaults to `cu_stl::less<T>` because standard library
-function objects are not necessarily device-callable without compiler-specific
-help. Custom comparators must be host/device callable and device-compatible.
-The unordered containers likewise use `cu_stl::hash<Key>` and
-`cu_stl::equal_to<Key>` by default and accept custom hash/equality policies. See
-[Associative containers and custom keys](associative-containers.md) for the
-custom-key contracts and examples.
-
-`map` and `set` expose `lower_bound`, `upper_bound`, and `equal_range`; both
-support range `erase` and reverse iteration. The tree operations for these
-queries walk one root-to-leaf path, so they retain the treap's expected
-`O(log n)` cost.
-
-The treap traverses its subtrees recursively. On device code, a large or
-unlucky tree can exceed the default device stack; increase
-`cudaLimitStackSize` for kernels that build large ordered containers. See
-[Device stack size](device-algorithms.md#device-stack-size) for the device-wide
-limit pattern and why launch helpers cannot detect stack overflow in advance.
-
-### array
-
-Fixed-size inline storage with no allocation. `array<T, N>` derives from
-`Object` and mutex-serializes public methods, so it is not an aggregate; exact
-size brace construction is provided by a variadic constructor and the default
-constructor default-initializes the elements. `array<T, 0>` is supported.
-`begin`/`end` use contiguous pointers.
-
-### deque
-
-A single managed ring buffer with a `head` offset. End operations are amortized
-`O(1)` and indexing is `O(1)`. Reallocation relocates all elements into a fresh
-buffer and resets the head, so references and iterators are not stable across
-growth. This is weaker than `std::deque`'s end-reference stability and is an
-intentional simplification of the first implementation. Insert and erase
-rebuild the buffer; the ring structure handles wrap-around in indexing and
-iteration.
-
-### basic_string
-
-Managed character buffer (owned by `managed_raw_array<CharT, host_malloc>`)
-plus a one-character inline terminator for the empty case. Non-empty strings
-store `size + 1` characters including the terminator.
-There is no small-string optimization. `CharT` must be trivially copyable and
-trivially destructible. The default `cu_stl::char_traits<CharT>` provides
-device-callable character operations. The public template is
-`basic_string<CharT, Traits>`; the `string`, `wstring`, `u16string`, `u32string`,
-and `u8string` aliases use the default traits.
-
-Common operations include assignment, append, insert, erase, resize, find,
-substr, compare, relational operators, concatenation, reverse iteration, and
-`c_str`/`data`. All mutable buffer growth creates a new managed block; no
-steady-state capacity guarantee is made. Initializer-list constructors and
-assignment are host-only. `hash<basic_string<...>>` is provided.
-
-### string_view
-
-Non-owning `const CharT*` plus length. It is a trivially copyable value, is
-host/device callable, does not derive from `Object`, and does not lock. It provides
-begin/end and reverse iterators, element access, `remove_prefix`/`remove_suffix`,
-`substr`, `compare`, `find`/`rfind`, `starts_with`/`ends_with`, relational
-operators, and a `hash` specialization. The referenced storage must outlive the
-view and must not be mutated while the view is in use.
-
-### stack, queue, and priority_queue
-
-`stack` and `queue` are thin adaptors over a cuSTL container (default
-`deque<T>`). Their operations delegate to one underlying container operation, so
-the underlying lock serializes them. `priority_queue` defaults to
-`cu_stl::vector<T>` and `Compare = cu_stl::less<T>`. Its push, emplace, and pop
-perform multi-step sift operations and therefore hold an adaptor-level lock in
-addition to the container lock. The container parameter is not restricted to a
-specific type; it must provide the operations required by the adaptor.
-
-### Algorithms, numeric operations, and device algorithms
-
-`<cu_stl/algorithm>` provides the host algorithm subset and explicit device
-overloads described in [Algorithms](algorithms.md): sorting,
-searching/bounds, copying/transforming, filling,
-removing/replacing/reversing, min/max, `for_each`, counting, and
-predicate/comparison helpers. `<cu_stl/numeric>` provides `accumulate`,
-`iota`, `reduce`, and the remaining numeric operations described in
-[Numeric algorithms](numeric.md). Host algorithms do not acquire a container
-lock; they operate on the iterators they are given.
-
-Device algorithms use explicit policies from `<cu_stl/execution>` and a runtime
-cooperative-group handle. The current set covers element-wise operations
-(`for_each`, `copy`, `copy_n`, `transform`, `fill`, `fill_n`, `generate`,
-`generate_n`, `replace`, `replace_if`, `reverse`), collective
-reductions/predicates (`count`, `count_if`, `all_of`, `any_of`, `none_of`),
-searches/bounds (`find`, `find_if`, `find_if_not`, `lower_bound`, `upper_bound`,
-`binary_search`, `equal_range`), comparisons (`equal`, `mismatch`), stable
-compaction (`copy_if`, `remove`, `remove_if`), sorting (`sort`, `stable_sort`,
-`partial_sort`), element queries (`min_element`, `max_element`,
-`minmax_element`), and device `iota`/`inner_product`/`reduce`/
-`inclusive_scan`/`exclusive_scan`; the newer sequence/search/set/permutation
-algorithms are serial `device_single_thread` overloads and group policies are
-rejected by a static_assert; see
-[Device parallel algorithms](device-algorithms.md). The exact-order
-`accumulate`, `partial_sum`, and `adjacent_difference` operations have serial
-`device_single_thread` overloads; group-policy calls are rejected by a
-static_assert. Grid
-policies require the cooperative launch helper in `<cu_stl/cooperative>`.
-Grid-scope collectives use the caller-provided opaque `device_scratch` buffer.
-Generic device algorithms accept forward iterators, `reverse` accepts
-bidirectional iterators, and sorting remains random-access.
-
-### Iterators
-
-`vector`, `array`, and `basic_string` use contiguous pointers; `vector<bool>`
-uses a random-access proxy iterator; `deque` uses an index-based random-access
-iterator; `list`, `map`, `multimap`, `set`, and `multiset` use dedicated
-bidirectional iterators with standard typedefs, conversion to const iterators,
-and `operator++`/`operator--` (including decrement from `end()`). `forward_list`
-uses forward-only iterators. The unordered containers use forward iterators.
-The containers expose `begin`/`end`, `cbegin`/`cend`, `rbegin`/`rend`, and
-`crbegin`/`crend` where the container supports them.
-
-Iterators and iterator adaptors are non-owning value types. They are not
-`cu_managed::HostFallbackObject`s: they do not own managed storage, are normally copied by
-value, and must remain cheap and device-callable. Only owning containers and
-their individually allocated nodes derive from `cu_managed::HostFallbackObject`. Deriving
-an iterator from `cu_managed::HostFallbackObject` would route `new` to the managed heap and
-make the iterator non-trivially copyable, which is neither needed nor desirable.
-
-Reverse iteration uses `cu_stl::reverse_iterator` from `<cu_stl/iterator>`.
-This is currently the container-facing API. Standard `std::reverse_iterator`
-and `std::move_iterator` have since been verified device-usable with both
-supported toolchains, so the cuSTL adapters are aliasing candidates rather than
-device-support requirements; see
-[Standard library interoperability](standard-library-interop.md).
-
-Iterator invalidation follows the container's mutation rules, with the
-additional concurrency caveat that an iterator is never a lock. `forward_list`
-iterators are forward-only, unordered-container iterators are forward
-iterators, and `vector<bool>` iterators are proxy iterators. `cu_stl::advance`
-dispatches by category, so forward-only iterators are never required to
-decrement. See the concurrency contract above.
+Do not switch to device-scope merely because a container is used on a device.
+The lock still serializes every public operation, and the win is workload
+dependent; measure the device-only path first. Changing the atomic scope does not
+change algorithmic contention: partitioning work across containers, avoiding
+per-element container operations in kernels, or using explicit parallel device
+algorithms is usually more important. The cuSTL test targets explicitly stay on
+system-scope locks so their host/device concurrency cases remain valid; the
+pinned-stack example exercises the device-scope opt-out.
 
 ## Allocation and lifetime
 
@@ -388,16 +242,17 @@ decrement. See the concurrency contract above.
   initialized before any container storage, node, or raw buffer is constructed.
   Host-only use may instead run without an active heap through the explicit
   host fallback described below; that mode is not device-capable.
-- cuSTL uses CUDAManagedHeap 0.7.1's lifetime helpers (`construct_at`, `destroy_at`,
+- cuSTL uses CUDAManagedHeap 0.7.2's lifetime helpers (`construct_at`, `destroy_at`,
   `destroy_range`, `relocate_construct`) and RAII storage
   (`managed_raw_array<T, allocation_fallback::host_malloc>`, which delegates to
   the new `managed_raw_allocation`) directly from `<cu_managed/memory>`. The
-  optional synchronization compile-out and cuSTL-specific exception/device-trap
+  optional device-scope lock selection and cuSTL-specific exception/device-trap
   helpers remain local.
 - A device-visible container must itself be allocated in managed memory (for
-  example with `new`, which resolves to `Object::operator new`). A stack
-  container is host-only. This is the most common mistake when using an
-  `Object`-derived container on the device.
+  example with `new`, which resolves to `Object::operator new`). A normal stack
+  container is host-only. A container on a CUDA-mapped pinned stack can be
+  device-visible when the target opts into device-scope locks; see the
+  pinned-stack example.
 - The heap must outlive every container and iterator that references it.
   CUDAManagedHeap's one-global-heap and single-device constraints apply.
 - Owning containers and nodes are deleted on whichever side owns the lifetime.
@@ -431,24 +286,22 @@ active.
   managed heap; there is no device fallback.
 - Node containers (`list`, `forward_list`, ordered-tree nodes, and unordered
   hash nodes) allocate their nodes through `Object::operator new`. The host path
-  of that operator uses `allocate_or_malloc`, so a node created without an
-  active heap is an ordinary host allocation. The device path always uses the
-  managed heap.
+  of that operator uses CUDAManagedHeap's host fallback allocation path, so a
+  node created without an active heap is an ordinary host allocation. The device
+  path always uses the managed heap.
 - The fallback allocation is ordinary host memory and cannot be accessed by a
   kernel. Device tests skip when the heap could not be initialized; they do not
   silently use fallback storage.
-- `Object::operator delete` and the compatibility
-  `host::deallocate_or_free` path infer the allocation source from the current
-  heap state. Keep the heap state stable while fallback-allocated `Object` nodes
-  are alive, and create or destroy the heap only when no such nodes remain. The
-  provenance-aware `managed_raw_array` can release a host allocation even after
-  the heap state changes, but that does not relax the rule for nodes.
-- Host fallback changes only the allocation source. It does not disable
+- `Object::operator delete` and CUDAManagedHeap's host fallback deallocation
+  path infer the allocation source from the current heap state. Keep the heap
+  state stable while fallback-allocated `Object` nodes are alive, and create or
+  destroy the heap only when no such nodes remain. The provenance-aware
+  `managed_raw_array` can release a host allocation even after the heap state
+  changes, but that does not relax the rule for nodes.
+- Host fallback changes only the allocation source. It does not change
   synchronization: each owning container still holds and acquires its
-  per-container `system_mutex`. On the host that mutex uses `std::atomic_ref`
-  and serializes host threads. The separate
-  `CU_STL_ENABLE_SYNCHRONIZATION=0` compile-time switch is the only way to
-  compile out locking, independent of whether a managed heap is active.
+  per-container lock. By default that lock uses system-scope atomics; a target
+  may opt out to device-scope atomics. Locks are never compiled out.
 
 ## Failure semantics
 

@@ -125,7 +125,7 @@ namespace cu_stl
     // for std::pair<const Key, T> and for the const keys of cu_stl::set.
     //
     // Expected lookup/insert/erase cost is O(log n). The tree itself has no
-    // lock: its owning associative container holds one system_mutex.
+    // lock: its owning associative container holds one container mutex.
     template<class Value, class Key, class Compare>
     class treap
     {

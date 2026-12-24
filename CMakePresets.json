@@ -33,7 +33,7 @@
         "CU_STL_BUILD_TESTS": "ON",
         "CU_STL_BUILD_EXAMPLES": "ON"
       }
-    }
+    },
     {
       "name": "host",
       "displayName": "Host-only C++ build (no CUDA)",

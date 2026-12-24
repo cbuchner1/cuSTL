@@ -306,13 +306,13 @@ namespace cu_stl
 
     __host__ __device__ vector(const vector& other)
     {
-      detail::system_lock_guard guard(other.mutex_);
+      detail::lock_guard guard(other.mutex_);
       copy_from_unlocked(other);
     }
 
     __host__ __device__ vector(vector&& other) noexcept
     {
-      detail::system_lock_guard guard(other.mutex_);
+      detail::lock_guard guard(other.mutex_);
       storage_ = detail::move(other.storage_);
       size_ = other.size_;
       capacity_ = other.capacity_;
@@ -326,7 +326,7 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_system_lock guard(mutex_, other.mutex_);
+        detail::dual_lock guard(mutex_, other.mutex_);
         vector replacement;
         replacement.copy_from_unlocked(other);
         swap_storage(replacement);
@@ -338,7 +338,7 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_system_lock guard(mutex_, other.mutex_);
+        detail::dual_lock guard(mutex_, other.mutex_);
         storage_ = detail::move(other.storage_);
         size_ = other.size_;
         capacity_ = other.capacity_;
@@ -350,7 +350,7 @@ namespace cu_stl
 
     __host__ vector& operator=(cu_stl::initializer_list<bool> values)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       vector replacement(values);
       swap_storage(replacement);
       return *this;
@@ -362,21 +362,21 @@ namespace cu_stl
     __host__ __device__ void assign(InputIt first, InputIt last)
     {
       vector replacement(first, last);
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       swap_storage(replacement);
     }
 
     __host__ __device__ void assign(size_type count, bool value)
     {
       vector replacement(count, value);
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       swap_storage(replacement);
     }
 
     __host__ void assign(cu_stl::initializer_list<bool> values)
     {
       vector replacement(values);
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       swap_storage(replacement);
     }
 
@@ -384,26 +384,26 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_system_lock guard(mutex_, other.mutex_);
+        detail::dual_lock guard(mutex_, other.mutex_);
         swap_storage(other);
       }
     }
 
     __host__ __device__ size_type size() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return size_;
     }
 
     __host__ __device__ size_type capacity() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return capacity_;
     }
 
     __host__ __device__ bool empty() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return size_ == 0;
     }
 
@@ -414,13 +414,13 @@ namespace cu_stl
 
     __host__ __device__ void reserve(size_type count)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       reserve_impl(count);
     }
 
     __host__ __device__ void shrink_to_fit()
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(capacity_ == size_)
         return;
       if(size_ == 0)
@@ -446,7 +446,7 @@ namespace cu_stl
 
     __host__ __device__ void resize(size_type count, bool value)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(count < size_)
       {
         clear_bits_unlocked(count, size_);
@@ -472,20 +472,20 @@ namespace cu_stl
 
     __host__ __device__ void clear() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       clear_bits_unlocked(0, size_);
       size_ = 0;
     }
 
     __host__ __device__ iterator begin() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return iterator(this, 0);
     }
 
     __host__ __device__ const_iterator begin() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return const_iterator(this, 0);
     }
 
@@ -496,13 +496,13 @@ namespace cu_stl
 
     __host__ __device__ iterator end() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return iterator(this, size_);
     }
 
     __host__ __device__ const_iterator end() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return const_iterator(this, size_);
     }
 
@@ -513,13 +513,13 @@ namespace cu_stl
 
     __host__ __device__ reverse_iterator rbegin() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return reverse_iterator(iterator(this, size_));
     }
 
     __host__ __device__ const_reverse_iterator rbegin() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return const_reverse_iterator(const_iterator(this, size_));
     }
 
@@ -530,13 +530,13 @@ namespace cu_stl
 
     __host__ __device__ reverse_iterator rend() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return reverse_iterator(iterator(this, 0));
     }
 
     __host__ __device__ const_reverse_iterator rend() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return const_reverse_iterator(const_iterator(this, 0));
     }
 
@@ -547,19 +547,19 @@ namespace cu_stl
 
     __host__ __device__ reference operator[](size_type index) noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return reference(this, index);
     }
 
     __host__ __device__ bool operator[](size_type index) const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return bit_unlocked(index);
     }
 
     __host__ __device__ reference at(size_type index)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(index >= size_)
         detail::fail_out_of_range("cu_stl::vector<bool>::at: index out of range");
       return reference(this, index);
@@ -567,7 +567,7 @@ namespace cu_stl
 
     __host__ __device__ bool at(size_type index) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(index >= size_)
         detail::fail_out_of_range("cu_stl::vector<bool>::at: index out of range");
       return bit_unlocked(index);
@@ -575,31 +575,31 @@ namespace cu_stl
 
     __host__ __device__ reference front() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return reference(this, 0);
     }
 
     __host__ __device__ bool front() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return bit_unlocked(0);
     }
 
     __host__ __device__ reference back() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return reference(this, size_ - 1);
     }
 
     __host__ __device__ bool back() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return bit_unlocked(size_ - 1);
     }
 
     __host__ __device__ void push_back(bool value)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       push_back_unlocked(value);
     }
 
@@ -609,14 +609,14 @@ namespace cu_stl
       // Evaluate before locking: an argument may be another reference proxy
       // into this vector, which would recursively acquire the same lock.
       const bool value = bool(detail::forward<Args>(args)...);
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       push_back_unlocked(value);
       return reference(this, size_ - 1);
     }
 
     __host__ __device__ void pop_back() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(size_ == 0)
         return;
       --size_;
@@ -625,7 +625,7 @@ namespace cu_stl
 
     __host__ __device__ iterator insert(const_iterator position, bool value)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return insert_unlocked(index_of_unlocked(position), value);
     }
 
@@ -636,7 +636,7 @@ namespace cu_stl
                                         InputIt first, InputIt last)
     {
       vector values(first, last);
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return insert_range_unlocked(position, values);
     }
 
@@ -644,7 +644,7 @@ namespace cu_stl
                                         size_type count, bool value)
     {
       vector values(count, value);
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return insert_range_unlocked(position, values);
     }
 
@@ -652,7 +652,7 @@ namespace cu_stl
                              cu_stl::initializer_list<bool> values)
     {
       vector replacement(values);
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return insert_range_unlocked(position, replacement);
     }
 
@@ -662,13 +662,13 @@ namespace cu_stl
       // See emplace_back: evaluate before locking to avoid recursive locking
       // when an argument is a reference proxy into the same vector.
       const bool value = bool(detail::forward<Args>(args)...);
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return insert_unlocked(index_of_unlocked(position), value);
     }
 
     __host__ __device__ iterator erase(const_iterator position)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       const size_type index = index_of_unlocked(position);
       if(index == size_)
         detail::fail_out_of_range(
@@ -679,7 +679,7 @@ namespace cu_stl
     __host__ __device__ iterator erase(const_iterator first,
                                        const_iterator last)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       const size_type begin_index = index_of_unlocked(first);
       const size_type end_index = index_of_unlocked(last);
       if(end_index < begin_index)
@@ -892,7 +892,7 @@ namespace cu_stl
 
     __host__ __device__ bool get_reference(size_type index) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(index >= size_)
         detail::fail_out_of_range(
             "cu_stl::vector<bool>::reference: index out of range");
@@ -901,7 +901,7 @@ namespace cu_stl
 
     __host__ __device__ void set_reference(size_type index, bool value)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(index >= size_)
         detail::fail_out_of_range(
             "cu_stl::vector<bool>::reference: index out of range");
@@ -910,14 +910,14 @@ namespace cu_stl
 
     __host__ __device__ void flip_reference(size_type index)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(index >= size_)
         detail::fail_out_of_range(
             "cu_stl::vector<bool>::reference: index out of range");
       set_bit_unlocked(index, !bit_unlocked(index));
     }
 
-    mutable detail::system_mutex mutex_;
+    mutable detail::mutex mutex_;
     storage_type storage_;
     size_type size_ = 0;
     size_type capacity_ = 0;

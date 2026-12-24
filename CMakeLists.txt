@@ -5,6 +5,9 @@
 cmake_minimum_required(VERSION 3.20)
 
 option(CU_STL_HOST_ONLY "Build cuSTL for host-only use without CUDA" OFF)
+option(CU_STL_DEVICE_SCOPE_LOCKS
+  "Use device-scope atomics for per-container locks instead of system-scope atomics"
+  OFF)
 
 if(CU_STL_HOST_ONLY)
   project(cuSTL VERSION 0.5.0 LANGUAGES CXX)
@@ -26,13 +29,13 @@ endif()
 # cu_managed_host (CPU-only). The exact release is part of the correctness/ABI
 # contract because the managed object and synchronization behavior is shared.
 if(CU_STL_HOST_ONLY)
-  find_package(cu_managed_host 0.7.1 EXACT CONFIG REQUIRED)
+  find_package(cu_managed_host 0.7.2 EXACT CONFIG REQUIRED)
 else()
-  find_package(cu_managed 0.7.1 EXACT CONFIG QUIET)
+  find_package(cu_managed 0.7.2 EXACT CONFIG QUIET)
   if(NOT cu_managed_FOUND)
     message(FATAL_ERROR
-      "CUDAManagedHeap 0.7.1 (CMake package 'cu_managed') was not found.\n"
-      "Build and install CUDAManagedHeap 0.7.1, then configure cuSTL with "
+      "CUDAManagedHeap 0.7.2 (CMake package 'cu_managed') was not found.\n"
+      "Build and install CUDAManagedHeap 0.7.2, then configure cuSTL with "
       "CMAKE_PREFIX_PATH pointing at that install prefix, for example:\n"
       "  cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/cu_managed/install\n"
       "If CUDAManagedHeap is a source checkout, its install target places the "
@@ -53,7 +56,7 @@ if(NOT CU_STL_HOST_ONLY)
 endif()
 
 # Public headers include <cu_managed/sync.cuh> (and transitively
-# <cu_managed/atomic.cuh>) for the host/device system-scope lock, and
+# <cu_managed/atomic.cuh>) for the default host/device system-scope lock, and
 # <cu_managed/...> for allocation and object lifetime.
 if(CU_STL_HOST_ONLY)
   target_link_libraries(cu_stl INTERFACE cu_managed_host::host_only)

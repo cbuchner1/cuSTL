@@ -18,7 +18,7 @@ namespace cu_stl
   /** \brief Hash-table set with unique keys.
    *
    * The elements and bucket storage are managed. Public operations use the
-   * container's system-scope lock; see docs/design.md for the concurrency
+   * container lock; see docs/design.md for the concurrency
    * contract.
    */
   template<class Key, class Hash = hash<Key>,
@@ -168,14 +168,14 @@ __host__ __device__ cu_stl::pair<iterator, bool> insert(
     }
     __host__ __device__ node_type extract(const_iterator position)
     {
-      detail::system_lock_guard guard(this->mutex_);
+      detail::lock_guard guard(this->mutex_);
       raw_node_type* target = this->extract_node_unlocked(position);
       return node_type(target);
     }
 
     __host__ __device__ node_type extract(const key_type& key)
     {
-      detail::system_lock_guard guard(this->mutex_);
+      detail::lock_guard guard(this->mutex_);
       raw_node_type* target = this->extract_node_unlocked(key);
       return node_type(target);
     }
@@ -185,7 +185,7 @@ __host__ __device__ cu_stl::pair<iterator, bool> insert(
       if(handle.empty())
         return insert_return_type{this->end_unlocked(), false, node_type()};
       raw_node_type* node = handle.release();
-      detail::system_lock_guard guard(this->mutex_);
+      detail::lock_guard guard(this->mutex_);
       auto result = this->insert_unique_node_unlocked(node);
       if(!result.second)
         return insert_return_type{result.first, false, node_type(node)};

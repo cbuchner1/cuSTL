@@ -36,7 +36,7 @@ WARN_LOGFILE           = build/docs/doxygen-warnings.log
 
 PREDEFINED             = __host__= __device__= __global__= __shared__= \
                          __constant__= __managed__= __restrict__= \
-                         CU_STL_ENABLE_SYNCHRONIZATION=1
+                         CU_STL_DEVICE_SCOPE_LOCKS=0
 ENABLE_PREPROCESSING   = YES
 MACRO_EXPANSION        = YES
 SEARCH_INCLUDES        = NO

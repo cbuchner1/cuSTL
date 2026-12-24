@@ -250,13 +250,13 @@ namespace cu_stl
 
     __host__ __device__ basic_string(const basic_string& other)
     {
-      detail::system_lock_guard guard(other.mutex_);
+      detail::lock_guard guard(other.mutex_);
       copy_from_other_unlocked(other);
     }
 
     __host__ __device__ basic_string(basic_string&& other) noexcept
     {
-      detail::system_lock_guard guard(other.mutex_);
+      detail::lock_guard guard(other.mutex_);
       storage_ = detail::move(other.storage_);
       data_ = other.data_;
       size_ = other.size_;
@@ -275,7 +275,7 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_system_lock guard(mutex_, other.mutex_);
+        detail::dual_lock guard(mutex_, other.mutex_);
         basic_string replacement;
         replacement.copy_from_other_unlocked(other);
         swap_content_unlocked(replacement);
@@ -287,7 +287,7 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_system_lock guard(mutex_, other.mutex_);
+        detail::dual_lock guard(mutex_, other.mutex_);
         release_storage_unlocked();
         storage_ = detail::move(other.storage_);
         data_ = other.data_;
@@ -302,7 +302,7 @@ namespace cu_stl
 
     __host__ __device__ basic_string& operator=(const CharT* string)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       basic_string replacement(string);
       swap_content_unlocked(replacement);
       return *this;
@@ -310,7 +310,7 @@ namespace cu_stl
 
     __host__ __device__ basic_string& operator=(CharT character)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       basic_string replacement(1, character);
       swap_content_unlocked(replacement);
       return *this;
@@ -318,7 +318,7 @@ namespace cu_stl
 
     __host__ basic_string& operator=(cu_stl::initializer_list<CharT> values)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       basic_string replacement(values);
       swap_content_unlocked(replacement);
       return *this;
@@ -337,7 +337,7 @@ namespace cu_stl
     __host__ __device__ basic_string& assign(const CharT* string,
                                              size_type count)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       basic_string replacement(string, count);
       swap_content_unlocked(replacement);
       return *this;
@@ -345,7 +345,7 @@ namespace cu_stl
 
     __host__ __device__ basic_string& assign(size_type count, CharT character)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       basic_string replacement(count, character);
       swap_content_unlocked(replacement);
       return *this;
@@ -357,7 +357,7 @@ namespace cu_stl
     __host__ __device__ basic_string& assign(InputIt first, InputIt last)
     {
       basic_string replacement(first, last);
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       swap_content_unlocked(replacement);
       return *this;
     }
@@ -382,14 +382,14 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_system_lock guard(mutex_, other.mutex_);
+        detail::dual_lock guard(mutex_, other.mutex_);
         swap_content_unlocked(other);
       }
     }
 
     __host__ __device__ size_type size() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return size_;
     }
 
@@ -400,7 +400,7 @@ namespace cu_stl
 
     __host__ __device__ size_type capacity() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return capacity_;
     }
 
@@ -411,20 +411,20 @@ namespace cu_stl
 
     __host__ __device__ bool empty() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return size_ == 0;
     }
 
     __host__ __device__ void reserve(size_type count)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(count > capacity_)
         reallocate_unlocked(growth_capacity(count));
     }
 
     __host__ __device__ void shrink_to_fit()
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(capacity_ == size_)
         return;
       if(size_ == 0)
@@ -437,7 +437,7 @@ namespace cu_stl
 
     __host__ __device__ void clear() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(data_ != nullptr)
         data_[0] = CharT();
       size_ = 0;
@@ -450,7 +450,7 @@ namespace cu_stl
 
     __host__ __device__ void resize(size_type count, CharT character)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(count <= size_)
       {
         size_ = count;
@@ -463,13 +463,13 @@ namespace cu_stl
 
     __host__ __device__ void push_back(CharT character)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       append_fill_unlocked(1, character);
     }
 
     __host__ __device__ void pop_back() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(size_ != 0)
       {
         --size_;
@@ -480,14 +480,14 @@ namespace cu_stl
 
     __host__ __device__ basic_string& append(const basic_string& other)
     {
-      detail::dual_system_lock guard(mutex_, other.mutex_);
+      detail::dual_lock guard(mutex_, other.mutex_);
       append_pointer_unlocked(other.buffer_unlocked(), other.size_);
       return *this;
     }
 
     __host__ __device__ basic_string& append(const CharT* string)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       append_pointer_unlocked(string, traits_type::length(string));
       return *this;
     }
@@ -495,14 +495,14 @@ namespace cu_stl
     __host__ __device__ basic_string& append(const CharT* string,
                                              size_type count)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       append_pointer_unlocked(string, count);
       return *this;
     }
 
     __host__ __device__ basic_string& append(size_type count, CharT character)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       append_fill_unlocked(count, character);
       return *this;
     }
@@ -510,7 +510,7 @@ namespace cu_stl
     __host__ __device__ basic_string& insert(size_type position,
                                              const basic_string& other)
     {
-      detail::dual_system_lock guard(mutex_, other.mutex_);
+      detail::dual_lock guard(mutex_, other.mutex_);
       insert_pointer_unlocked(position, other.buffer_unlocked(),
                               other.size_);
       return *this;
@@ -519,7 +519,7 @@ namespace cu_stl
     __host__ __device__ basic_string& insert(size_type position,
                                              const CharT* string)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       insert_pointer_unlocked(position, string,
                               traits_type::length(string));
       return *this;
@@ -529,7 +529,7 @@ namespace cu_stl
                                              const CharT* string,
                                              size_type count)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       insert_pointer_unlocked(position, string, count);
       return *this;
     }
@@ -537,7 +537,7 @@ namespace cu_stl
     __host__ __device__ basic_string& insert(size_type position,
                                              size_type count, CharT character)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       insert_fill_unlocked(position, count, character);
       return *this;
     }
@@ -545,7 +545,7 @@ namespace cu_stl
     __host__ __device__ basic_string& erase(size_type position = 0,
                                             size_type count = npos)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(position > size_)
         detail::fail_out_of_range(
             "cu_stl::basic_string::erase: position out of range");
@@ -557,7 +557,7 @@ namespace cu_stl
 
     __host__ __device__ iterator erase(const_iterator position)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       const size_type index = index_of_unlocked(position);
       if(index == size_)
         detail::fail_out_of_range(
@@ -569,7 +569,7 @@ namespace cu_stl
     __host__ __device__ iterator erase(const_iterator first,
                                        const_iterator last)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       const size_type first_index = index_of_unlocked(first);
       const size_type last_index = index_of_unlocked(last);
       if(last_index < first_index)
@@ -582,7 +582,7 @@ namespace cu_stl
     __host__ __device__ size_type find(const basic_string& other,
                                        size_type position = 0) const
     {
-      detail::dual_system_lock guard(mutex_, other.mutex_);
+      detail::dual_lock guard(mutex_, other.mutex_);
       return find_pointer_unlocked(other.buffer_unlocked(), other.size_,
                                    position);
     }
@@ -590,7 +590,7 @@ namespace cu_stl
     __host__ __device__ size_type find(const CharT* string,
                                        size_type position = 0) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return find_pointer_unlocked(string, traits_type::length(string),
                                    position);
     }
@@ -598,14 +598,14 @@ namespace cu_stl
     __host__ __device__ size_type find(const CharT* string, size_type position,
                                        size_type count) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return find_pointer_unlocked(string, count, position);
     }
 
     __host__ __device__ size_type find(CharT character,
                                        size_type position = 0) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(position >= size_)
         return npos;
       const CharT* found =
@@ -618,7 +618,7 @@ namespace cu_stl
 
     __host__ __device__ bool starts_with(const basic_string& other) const
     {
-      detail::dual_system_lock guard(mutex_, other.mutex_);
+      detail::dual_lock guard(mutex_, other.mutex_);
       return other.size_ <= size_ &&
              traits_type::compare(buffer_unlocked(), other.buffer_unlocked(),
                                   other.size_) == 0;
@@ -626,13 +626,13 @@ namespace cu_stl
 
     __host__ __device__ bool starts_with(CharT character) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return size_ != 0 && traits_type::eq(buffer_unlocked()[0], character);
     }
 
     __host__ __device__ bool starts_with(const CharT* string) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       const size_type count = traits_type::length(string);
       return count <= size_ &&
              traits_type::compare(buffer_unlocked(), string, count) == 0;
@@ -640,7 +640,7 @@ namespace cu_stl
 
     __host__ __device__ bool ends_with(const basic_string& other) const
     {
-      detail::dual_system_lock guard(mutex_, other.mutex_);
+      detail::dual_lock guard(mutex_, other.mutex_);
       return other.size_ <= size_ &&
              traits_type::compare(buffer_unlocked() + size_ - other.size_,
                                   other.buffer_unlocked(), other.size_) == 0;
@@ -648,14 +648,14 @@ namespace cu_stl
 
     __host__ __device__ bool ends_with(CharT character) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return size_ != 0 &&
              traits_type::eq(buffer_unlocked()[size_ - 1], character);
     }
 
     __host__ __device__ bool ends_with(const CharT* string) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       const size_type count = traits_type::length(string);
       return count <= size_ &&
              traits_type::compare(buffer_unlocked() + size_ - count, string,
@@ -680,7 +680,7 @@ namespace cu_stl
     __host__ __device__ size_type rfind(const basic_string& other,
                                         size_type position = npos) const
     {
-      detail::dual_system_lock guard(mutex_, other.mutex_);
+      detail::dual_lock guard(mutex_, other.mutex_);
       return rfind_pointer_unlocked(other.buffer_unlocked(), other.size_,
                                     position);
     }
@@ -688,7 +688,7 @@ namespace cu_stl
     __host__ __device__ size_type rfind(const CharT* string,
                                         size_type position = npos) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return rfind_pointer_unlocked(string, traits_type::length(string),
                                     position);
     }
@@ -696,21 +696,21 @@ namespace cu_stl
     __host__ __device__ size_type rfind(const CharT* string, size_type position,
                                         size_type count) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return rfind_pointer_unlocked(string, count, position);
     }
 
     __host__ __device__ size_type rfind(CharT character,
                                         size_type position = npos) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return rfind_pointer_unlocked(&character, 1, position);
     }
 
     __host__ __device__ size_type find_first_of(const basic_string& other,
                                                 size_type position = 0) const
     {
-      detail::dual_system_lock guard(mutex_, other.mutex_);
+      detail::dual_lock guard(mutex_, other.mutex_);
       return find_first_of_pointer_unlocked(other.buffer_unlocked(),
                                             other.size_, position);
     }
@@ -719,14 +719,14 @@ namespace cu_stl
                                                 size_type position,
                                                 size_type count) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return find_first_of_pointer_unlocked(string, count, position);
     }
 
     __host__ __device__ size_type find_first_of(const CharT* string,
                                                 size_type position = 0) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return find_first_of_pointer_unlocked(string,
                                             traits_type::length(string),
                                             position);
@@ -735,14 +735,14 @@ namespace cu_stl
     __host__ __device__ size_type find_first_of(CharT character,
                                                 size_type position = 0) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return find_first_of_pointer_unlocked(&character, 1, position);
     }
 
     __host__ __device__ size_type find_last_of(const basic_string& other,
                                                size_type position = npos) const
     {
-      detail::dual_system_lock guard(mutex_, other.mutex_);
+      detail::dual_lock guard(mutex_, other.mutex_);
       return find_last_of_pointer_unlocked(other.buffer_unlocked(), other.size_,
                                            position);
     }
@@ -751,14 +751,14 @@ namespace cu_stl
                                                size_type position,
                                                size_type count) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return find_last_of_pointer_unlocked(string, count, position);
     }
 
     __host__ __device__ size_type find_last_of(const CharT* string,
                                                size_type position = npos) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return find_last_of_pointer_unlocked(string,
                                            traits_type::length(string),
                                            position);
@@ -767,14 +767,14 @@ namespace cu_stl
     __host__ __device__ size_type find_last_of(CharT character,
                                                size_type position = npos) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return find_last_of_pointer_unlocked(&character, 1, position);
     }
 
     __host__ __device__ size_type find_first_not_of(
         const basic_string& other, size_type position = 0) const
     {
-      detail::dual_system_lock guard(mutex_, other.mutex_);
+      detail::dual_lock guard(mutex_, other.mutex_);
       return find_first_not_of_pointer_unlocked(other.buffer_unlocked(),
                                                 other.size_, position);
     }
@@ -783,14 +783,14 @@ namespace cu_stl
                                                     size_type position,
                                                     size_type count) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return find_first_not_of_pointer_unlocked(string, count, position);
     }
 
     __host__ __device__ size_type find_first_not_of(
         const CharT* string, size_type position = 0) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return find_first_not_of_pointer_unlocked(
           string, traits_type::length(string), position);
     }
@@ -798,14 +798,14 @@ namespace cu_stl
     __host__ __device__ size_type find_first_not_of(
         CharT character, size_type position = 0) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return find_first_not_of_pointer_unlocked(&character, 1, position);
     }
 
     __host__ __device__ size_type find_last_not_of(
         const basic_string& other, size_type position = npos) const
     {
-      detail::dual_system_lock guard(mutex_, other.mutex_);
+      detail::dual_lock guard(mutex_, other.mutex_);
       return find_last_not_of_pointer_unlocked(other.buffer_unlocked(),
                                                other.size_, position);
     }
@@ -814,14 +814,14 @@ namespace cu_stl
                                                    size_type position,
                                                    size_type count) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return find_last_not_of_pointer_unlocked(string, count, position);
     }
 
     __host__ __device__ size_type find_last_not_of(
         const CharT* string, size_type position = npos) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return find_last_not_of_pointer_unlocked(
           string, traits_type::length(string), position);
     }
@@ -829,14 +829,14 @@ namespace cu_stl
     __host__ __device__ size_type find_last_not_of(
         CharT character, size_type position = npos) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return find_last_not_of_pointer_unlocked(&character, 1, position);
     }
 
     __host__ __device__ basic_string substr(size_type position = 0,
                                             size_type count = npos) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(position > size_)
         detail::fail_out_of_range(
             "cu_stl::basic_string::substr: position out of range");
@@ -847,13 +847,13 @@ namespace cu_stl
 
     __host__ __device__ int compare(const basic_string& other) const noexcept
     {
-      detail::dual_system_lock guard(mutex_, other.mutex_);
+      detail::dual_lock guard(mutex_, other.mutex_);
       return compare_pointer_unlocked(other.buffer_unlocked(), other.size_);
     }
 
     __host__ __device__ int compare(const CharT* string) const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return compare_pointer_unlocked(string,
                                       traits_type::length(string));
     }
@@ -861,7 +861,7 @@ namespace cu_stl
     __host__ __device__ int compare(size_type position, size_type count,
                                     const basic_string& other) const
     {
-      detail::dual_system_lock guard(mutex_, other.mutex_);
+      detail::dual_lock guard(mutex_, other.mutex_);
       if(position > size_)
         detail::fail_out_of_range(
             "cu_stl::basic_string::compare: position out of range");
@@ -882,31 +882,31 @@ namespace cu_stl
 
     __host__ __device__ pointer data() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return buffer_unlocked();
     }
 
     __host__ __device__ const_pointer data() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return buffer_unlocked();
     }
 
     __host__ __device__ const_pointer c_str() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return buffer_unlocked();
     }
 
     __host__ __device__ iterator begin() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return buffer_unlocked();
     }
 
     __host__ __device__ const_iterator begin() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return buffer_unlocked();
     }
 
@@ -917,13 +917,13 @@ namespace cu_stl
 
     __host__ __device__ iterator end() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return buffer_unlocked() + size_;
     }
 
     __host__ __device__ const_iterator end() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return buffer_unlocked() + size_;
     }
 
@@ -964,20 +964,20 @@ namespace cu_stl
 
     __host__ __device__ reference operator[](size_type index) noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return buffer_unlocked()[index];
     }
 
     __host__ __device__ const_reference operator[](
         size_type index) const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return buffer_unlocked()[index];
     }
 
     __host__ __device__ reference at(size_type index)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(index >= size_)
         detail::fail_out_of_range("cu_stl::basic_string::at: index out of range");
       return buffer_unlocked()[index];
@@ -985,7 +985,7 @@ namespace cu_stl
 
     __host__ __device__ const_reference at(size_type index) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(index >= size_)
         detail::fail_out_of_range("cu_stl::basic_string::at: index out of range");
       return buffer_unlocked()[index];
@@ -993,25 +993,25 @@ namespace cu_stl
 
     __host__ __device__ reference front() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return buffer_unlocked()[0];
     }
 
     __host__ __device__ const_reference front() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return buffer_unlocked()[0];
     }
 
     __host__ __device__ reference back() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return buffer_unlocked()[size_ - 1];
     }
 
     __host__ __device__ const_reference back() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return buffer_unlocked()[size_ - 1];
     }
 
@@ -1406,7 +1406,7 @@ namespace cu_stl
       return 0;
     }
 
-    mutable detail::system_mutex mutex_;
+    mutable detail::mutex mutex_;
     CharT empty_ = CharT();
     storage_type storage_;
     CharT* data_ = nullptr;

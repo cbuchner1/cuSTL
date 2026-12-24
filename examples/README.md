@@ -50,7 +50,7 @@ Every source file is under 100 lines.
 | Example | Concepts |
 |---|---|
 | [device/vector.cu](device/vector.cu) | a host-created device-visible `vector` initialized and modified by a block-scope device kernel |
-| [device/vector_pinned_stack.cu](device/vector_pinned_stack.cu) | a host-created `vector` object on the `cu_managed_main` pinned stack whose managed element pointers are initialized and modified by a block-scope kernel |
+| [device/vector_pinned_stack.cu](device/vector_pinned_stack.cu) | a host-created `vector` object on the `cu_managed_main` pinned stack, used directly by a block-scope kernel with device-scope container locks |
 | [device/motif_search.cu](device/motif_search.cu) | a nested `vector<vector<string>>` genome searched with thread-scope `find_if`; results returned in a `vector<Hit>` |
 | [device/gradebook_thread.cu](device/gradebook_thread.cu) | batched gradebook: many small cohorts, one single-thread policy per cohort |
 | [device/gradebook_tile.cu](device/gradebook_tile.cu) | batched gradebook: one 8-lane tile per cohort, four cohorts per block |
@@ -68,13 +68,14 @@ Every source file is under 100 lines.
 | [device/concurrent_push_back.cu](device/concurrent_push_back.cu) | 4×256 CUDA threads call `push_back` concurrently through the launch helper; the host sorts and verifies `0..1023` |
 | [device/score_filters.cu](device/score_filters.cu) | block-policy `remove_copy`, `partition_copy`, and `reverse_copy` with `device_scratch` |
 
-**Pinned-stack caveat:** the pinned-stack example keeps the vector object on
-the CUDA-mapped host stack but passes only its managed element pointers to the
-kernel. Device-side vector member calls acquire a system-scoped lock, and device
-atomics to mapped host memory are not supported on all devices; the example
-therefore avoids touching the pinned-stack object from the GPU. The element
-storage remains in managed memory. Do not use the pinned stack for large or
-frequently accessed objects.
+**Pinned-stack caveat:** the pinned-stack example runs on the CUDA-mapped host
+stack and opts the target into device-scope container locks. That lets the kernel
+call device-callable `vector` methods directly on the pinned-stack object.
+Device-scope locks are not coherent with host threads or other devices, so host
+and device phases must not overlap; the example initializes the vector before
+the kernel and reads it only after synchronization. The element storage remains
+in managed memory. Do not use the pinned stack for large or frequently accessed
+objects.
 
 The host examples use the host algorithm and numeric facilities from
 `<cu_stl/algorithm>` and `<cu_stl/numeric>`, plus the ranges, variant, and

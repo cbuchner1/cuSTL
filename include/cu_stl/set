@@ -92,13 +92,13 @@ namespace cu_stl
 
     __host__ __device__ set(const set& other)
     {
-      detail::system_lock_guard guard(other.mutex_);
+      detail::lock_guard guard(other.mutex_);
       tree_ = other.tree_;
     }
 
     __host__ __device__ set(set&& other) noexcept
     {
-      detail::system_lock_guard guard(other.mutex_);
+      detail::lock_guard guard(other.mutex_);
       tree_ = detail::move(other.tree_);
     }
 
@@ -108,7 +108,7 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_system_lock guard(mutex_, other.mutex_);
+        detail::dual_lock guard(mutex_, other.mutex_);
         tree_ = other.tree_;
       }
       return *this;
@@ -118,7 +118,7 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_system_lock guard(mutex_, other.mutex_);
+        detail::dual_lock guard(mutex_, other.mutex_);
         tree_ = detail::move(other.tree_);
       }
       return *this;
@@ -126,7 +126,7 @@ namespace cu_stl
 
     __host__ set& operator=(cu_stl::initializer_list<value_type> values)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       set replacement;
       for(const value_type& value : values)
         replacement.insert_unlocked(value);
@@ -138,32 +138,32 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_system_lock guard(mutex_, other.mutex_);
+        detail::dual_lock guard(mutex_, other.mutex_);
         tree_.swap(other.tree_);
       }
     }
 
     __host__ __device__ size_type size() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return tree_.size();
     }
 
     __host__ __device__ bool empty() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return tree_.empty();
     }
 
     __host__ __device__ iterator begin() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return tree_.begin();
     }
 
     __host__ __device__ const_iterator begin() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return tree_.begin();
     }
 
@@ -189,13 +189,13 @@ namespace cu_stl
 
     __host__ __device__ reverse_iterator rbegin() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return reverse_iterator(tree_.end());
     }
 
     __host__ __device__ const_reverse_iterator rbegin() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return const_reverse_iterator(tree_.end());
     }
 
@@ -206,13 +206,13 @@ namespace cu_stl
 
     __host__ __device__ reverse_iterator rend() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return reverse_iterator(tree_.begin());
     }
 
     __host__ __device__ const_reverse_iterator rend() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return const_reverse_iterator(tree_.begin());
     }
 
@@ -223,7 +223,7 @@ namespace cu_stl
 
     __host__ __device__ void clear() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       tree_.clear();
     }
 
@@ -243,27 +243,27 @@ namespace cu_stl
 
     __host__ __device__ cu_stl::pair<iterator, bool> insert(const value_type& value)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return insert_unlocked(value);
     }
 
     __host__ __device__ cu_stl::pair<iterator, bool> insert(value_type&& value)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return insert_unlocked(detail::move(value));
     }
 
     template<class InputIt>
     __host__ __device__ void insert(InputIt first, InputIt last)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       for(; first != last; ++first)
         insert_unlocked(*first);
     }
 
     __host__ void insert(cu_stl::initializer_list<value_type> values)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       for(const value_type& value : values)
         insert_unlocked(value);
     }
@@ -271,7 +271,7 @@ namespace cu_stl
     template<class... Args>
     __host__ __device__ cu_stl::pair<iterator, bool> emplace(Args&&... args)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       raw_node_type* inserted = new raw_node_type(detail::forward<Args>(args)...);
       raw_node_type* existing = tree_.insert_unique(inserted);
       if(existing != nullptr)
@@ -284,20 +284,20 @@ namespace cu_stl
 
     __host__ __device__ iterator erase(const_iterator position)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return tree_.erase(position);
     }
 
     __host__ __device__ iterator erase(const_iterator first,
                                        const_iterator last)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return tree_.erase(first, last);
     }
 
     __host__ __device__ size_type erase(const key_type& key)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       raw_node_type* existing = tree_.find_node(key);
       if(existing == nullptr)
         return 0;
@@ -307,46 +307,46 @@ namespace cu_stl
 
     __host__ __device__ iterator find(const key_type& key) noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return tree_.make_iterator(tree_.find_node(key));
     }
 
     __host__ __device__ const_iterator find(const key_type& key) const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return tree_.make_const_iterator(tree_.find_node(key));
     }
 
     __host__ __device__ iterator lower_bound(const key_type& key) noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return tree_.make_iterator(tree_.lower_bound_node(key));
     }
 
     __host__ __device__ const_iterator lower_bound(
         const key_type& key) const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return tree_.make_const_iterator(tree_.lower_bound_node(key));
     }
 
     __host__ __device__ iterator upper_bound(const key_type& key) noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return tree_.make_iterator(tree_.upper_bound_node(key));
     }
 
     __host__ __device__ const_iterator upper_bound(
         const key_type& key) const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return tree_.make_const_iterator(tree_.upper_bound_node(key));
     }
 
     __host__ __device__ cu_stl::pair<iterator, iterator> equal_range(
         const key_type& key)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return cu_stl::pair<iterator, iterator>(
           tree_.make_iterator(tree_.lower_bound_node(key)),
           tree_.make_iterator(tree_.upper_bound_node(key)));
@@ -355,7 +355,7 @@ namespace cu_stl
     __host__ __device__ cu_stl::pair<const_iterator, const_iterator> equal_range(
         const key_type& key) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return cu_stl::pair<const_iterator, const_iterator>(
           tree_.make_const_iterator(tree_.lower_bound_node(key)),
           tree_.make_const_iterator(tree_.upper_bound_node(key)));
@@ -363,7 +363,7 @@ namespace cu_stl
 
     __host__ __device__ size_type count(const key_type& key) const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return tree_.find_node(key) == nullptr ? 0 : 1;
     }
 
@@ -374,7 +374,7 @@ namespace cu_stl
 
     __host__ __device__ key_compare key_comp() const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return tree_.key_comp();
     }
 
@@ -398,7 +398,7 @@ namespace cu_stl
 
     __host__ __device__ node_type extract(const_iterator position)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       raw_node_type* target = const_cast<raw_node_type*>(position.base());
       if(target == nullptr)
         return node_type();
@@ -407,7 +407,7 @@ namespace cu_stl
 
     __host__ __device__ node_type extract(const key_type& key)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       raw_node_type* target = tree_.find_node(key);
       if(target == nullptr)
         return node_type();
@@ -419,7 +419,7 @@ namespace cu_stl
       if(handle.empty())
         return insert_return_type{end(), false, node_type()};
       raw_node_type* node = handle.release();
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       raw_node_type* existing = tree_.find_node(node->value);
       if(existing != nullptr)
         return insert_return_type{tree_.make_iterator(existing), false,
@@ -499,7 +499,7 @@ namespace cu_stl
       return cu_stl::pair<iterator, bool>(tree_.make_iterator(inserted), true);
     }
 
-    mutable detail::system_mutex mutex_;
+    mutable detail::mutex mutex_;
     tree_type tree_;
   };
 

@@ -50,6 +50,11 @@ The host/device ordered-container stress case raises `cudaLimitStackSize` to
 deep device-side trees can exceed the default device stack. Applications that
 build larger ordered trees in device kernels may need to raise the same limit.
 
+The test targets keep system-scope locks so the host/device concurrency cases
+remain valid even if the project-wide `CU_STL_DEVICE_SCOPE_LOCKS` option is
+enabled. The pinned-stack example is built with `CU_STL_DEVICE_SCOPE_LOCKS=1`
+and exercises the per-target device-scope lock opt-out.
+
 ## Sanitizer tier
 
 When `compute-sanitizer` is available in the CUDA toolkit, the tests define an
@@ -65,7 +70,7 @@ the configured CUDA compiler.
 
 Memcheck is a memory-error check, not a complete race detector. Device-side
 racecheck primarily targets shared-memory hazards and is not a substitute for
-the container's system-scope lock contract or host-side stress testing.
+the container-lock contract or host-side stress testing.
 
 ## CI note
 

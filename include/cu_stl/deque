@@ -584,13 +584,13 @@ namespace cu_stl
 
     __host__ __device__ deque(const deque& other)
     {
-      detail::system_lock_guard guard(other.mutex_);
+      detail::lock_guard guard(other.mutex_);
       copy_from_unlocked(other);
     }
 
     __host__ __device__ deque(deque&& other) noexcept
     {
-      detail::system_lock_guard guard(other.mutex_);
+      detail::lock_guard guard(other.mutex_);
       storage_ = detail::move(other.storage_);
       data_ = other.data_;
       capacity_ = other.capacity_;
@@ -611,7 +611,7 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_system_lock guard(mutex_, other.mutex_);
+        detail::dual_lock guard(mutex_, other.mutex_);
         deque replacement;
         replacement.copy_from_unlocked(other);
         swap_content_unlocked(replacement);
@@ -623,7 +623,7 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_system_lock guard(mutex_, other.mutex_);
+        detail::dual_lock guard(mutex_, other.mutex_);
         release_storage_unlocked();
         storage_ = detail::move(other.storage_);
         data_ = other.data_;
@@ -640,7 +640,7 @@ namespace cu_stl
 
     __host__ deque& operator=(cu_stl::initializer_list<T> values)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       deque replacement(values);
       swap_content_unlocked(replacement);
       return *this;
@@ -650,20 +650,20 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_system_lock guard(mutex_, other.mutex_);
+        detail::dual_lock guard(mutex_, other.mutex_);
         swap_content_unlocked(other);
       }
     }
 
     __host__ __device__ size_type size() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return size_;
     }
 
     __host__ __device__ bool empty() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return size_ == 0;
     }
 
@@ -674,20 +674,20 @@ namespace cu_stl
 
     __host__ __device__ reference operator[](size_type index) noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return element_unlocked(index);
     }
 
     __host__ __device__ const_reference operator[](
         size_type index) const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return element_unlocked(index);
     }
 
     __host__ __device__ reference at(size_type index)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(index >= size_)
         detail::fail_out_of_range("cu_stl::deque::at: index out of range");
       return element_unlocked(index);
@@ -695,7 +695,7 @@ namespace cu_stl
 
     __host__ __device__ const_reference at(size_type index) const
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(index >= size_)
         detail::fail_out_of_range("cu_stl::deque::at: index out of range");
       return element_unlocked(index);
@@ -703,37 +703,37 @@ namespace cu_stl
 
     __host__ __device__ reference front() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return element_unlocked(0);
     }
 
     __host__ __device__ const_reference front() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return element_unlocked(0);
     }
 
     __host__ __device__ reference back() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return element_unlocked(size_ - 1);
     }
 
     __host__ __device__ const_reference back() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return element_unlocked(size_ - 1);
     }
 
     __host__ __device__ iterator begin() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return iterator(this, 0);
     }
 
     __host__ __device__ const_iterator begin() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return const_iterator(this, 0);
     }
 
@@ -744,13 +744,13 @@ namespace cu_stl
 
     __host__ __device__ iterator end() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return iterator(this, static_cast<difference_type>(size_));
     }
 
     __host__ __device__ const_iterator end() const noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return const_iterator(this, static_cast<difference_type>(size_));
     }
 
@@ -795,27 +795,27 @@ namespace cu_stl
     __host__ __device__ void assign(InputIt first, InputIt last)
     {
       deque replacement(first, last);
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       swap_content_unlocked(replacement);
     }
 
     __host__ __device__ void assign(size_type count, const T& value)
     {
       deque replacement(count, value);
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       swap_content_unlocked(replacement);
     }
 
     __host__ void assign(cu_stl::initializer_list<T> values)
     {
       deque replacement(values);
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       swap_content_unlocked(replacement);
     }
 
     __host__ __device__ void clear() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       destroy_elements_unlocked();
       head_ = 0;
       size_ = 0;
@@ -823,45 +823,45 @@ namespace cu_stl
 
     __host__ __device__ void push_back(const T& value)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       emplace_back_unlocked(value);
     }
 
     __host__ __device__ void push_back(T&& value)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       emplace_back_unlocked(detail::move(value));
     }
 
     template<class... Args>
     __host__ __device__ reference emplace_back(Args&&... args)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return emplace_back_unlocked(detail::forward<Args>(args)...);
     }
 
     __host__ __device__ void push_front(const T& value)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       emplace_front_unlocked(value);
     }
 
     __host__ __device__ void push_front(T&& value)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       emplace_front_unlocked(detail::move(value));
     }
 
     template<class... Args>
     __host__ __device__ reference emplace_front(Args&&... args)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return emplace_front_unlocked(detail::forward<Args>(args)...);
     }
 
     __host__ __device__ void pop_back() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       --size_;
       cu_managed::destroy_at(data_ + physical_index_unlocked(size_));
       if(size_ == 0)
@@ -870,7 +870,7 @@ namespace cu_stl
 
     __host__ __device__ void pop_front() noexcept
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       cu_managed::destroy_at(data_ + head_);
       head_ = head_ + 1 == capacity_ ? 0 : head_ + 1;
       --size_;
@@ -881,13 +881,13 @@ namespace cu_stl
     __host__ __device__ iterator insert(const_iterator position,
                                         const T& value)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return insert_at_unlocked(index_of_unlocked(position), value);
     }
 
     __host__ __device__ iterator insert(const_iterator position, T&& value)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return insert_at_unlocked(index_of_unlocked(position),
                                 detail::move(value));
     }
@@ -899,7 +899,7 @@ namespace cu_stl
                                         InputIt first, InputIt last)
     {
       deque values(first, last);
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return insert_range_unlocked(position, values);
     }
 
@@ -907,7 +907,7 @@ namespace cu_stl
                                         size_type count, const T& value)
     {
       deque values(count, value);
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return insert_range_unlocked(position, values);
     }
 
@@ -915,7 +915,7 @@ namespace cu_stl
                              cu_stl::initializer_list<T> values)
     {
       deque replacement(values);
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return insert_range_unlocked(position, replacement);
     }
 
@@ -923,14 +923,14 @@ namespace cu_stl
     __host__ __device__ iterator emplace(const_iterator position,
                                          Args&&... args)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       return insert_at_unlocked(index_of_unlocked(position),
                                 detail::forward<Args>(args)...);
     }
 
     __host__ __device__ iterator erase(const_iterator position)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       const size_type index = index_of_unlocked(position);
       if(index == size_)
         detail::fail_out_of_range("cu_stl::deque::erase: invalid iterator");
@@ -940,7 +940,7 @@ namespace cu_stl
     __host__ __device__ iterator erase(const_iterator first,
                                        const_iterator last)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       const size_type first_index = index_of_unlocked(first);
       const size_type last_index = index_of_unlocked(last);
       return erase_range_unlocked(first_index, last_index);
@@ -948,7 +948,7 @@ namespace cu_stl
 
     __host__ __device__ void resize(size_type count)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(count < size_)
       {
         for(size_type index = count; index < size_; ++index)
@@ -985,7 +985,7 @@ namespace cu_stl
 
     __host__ __device__ void resize(size_type count, const T& value)
     {
-      detail::system_lock_guard guard(mutex_);
+      detail::lock_guard guard(mutex_);
       if(count <= size_)
       {
         if(count < size_)
@@ -1025,7 +1025,7 @@ namespace cu_stl
     }
 
   private:
-    mutable detail::system_mutex mutex_;
+    mutable detail::mutex mutex_;
     storage_type storage_;
     T* data_ = nullptr;
     size_type capacity_ = 0;
