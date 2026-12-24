@@ -1912,6 +1912,34 @@ TEST(DeviceAlgorithms, GridReductionsAndSearches)
   cudaFree(scratch);
 }
 
+TEST(DeviceAlgorithms, LaunchHelperErrorChecking)
+{
+  int device_count = 0;
+  if(cudaGetDeviceCount(&device_count) != cudaSuccess || device_count == 0)
+    GTEST_SKIP() << "no CUDA device";
+
+  int* dummy = nullptr;
+  EXPECT_EQ(cu_stl::launch<cu_stl::execution::block_scope>(
+                block_kernel, dim3(0), dim3(64), dummy, dummy, 0),
+            cudaErrorInvalidConfiguration);
+  EXPECT_EQ(cu_stl::launch<cu_stl::execution::block_scope>(
+                block_kernel, dim3(1), dim3(0), dummy, dummy, 0),
+            cudaErrorInvalidConfiguration);
+  EXPECT_EQ(cu_stl::launch<cu_stl::execution::coalesced_scope>(
+                coalesced_kernel, dim3(0), dim3(32), dummy, 0),
+            cudaErrorInvalidConfiguration);
+  EXPECT_EQ(cu_stl::launch<cu_stl::execution::grid_scope>(
+                grid_kernel, dim3(0), dim3(64), dummy, 0),
+            cudaErrorInvalidConfiguration);
+  EXPECT_EQ(cu_stl::launch<cu_stl::execution::grid_scope>(
+                grid_kernel, dim3(1), dim3(0), dummy, 0),
+            cudaErrorInvalidConfiguration);
+  EXPECT_EQ(cu_stl::launch_ex<cu_stl::execution::grid_scope>(
+                grid_kernel, dim3(0), dim3(64), 0, 0, dummy, 0),
+            cudaErrorInvalidConfiguration);
+  EXPECT_EQ(cu_stl::cooperative_max_blocks(grid_kernel, dim3(0)), 0);
+}
+
 TEST(DeviceAlgorithms, GridPolicyAndCooperativeLaunch)
 {
   int device_count = 0;

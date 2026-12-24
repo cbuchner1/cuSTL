@@ -51,6 +51,9 @@ namespace cu_stl
   {
     static_assert(detail::is_launch_scope<Scope>::value,
                   "unknown cuSTL launch scope");
+    if(grid.x == 0 || grid.y == 0 || grid.z == 0 ||
+       block.x == 0 || block.y == 0 || block.z == 0)
+      return cudaErrorInvalidConfiguration;
     if constexpr(is_same<Scope, execution::grid_scope>::value)
     {
       return detail::launch_cooperative_ex(
