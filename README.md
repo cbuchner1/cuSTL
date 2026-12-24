@@ -142,7 +142,7 @@ coverage, concurrency behavior, and packaging are subject to change, including
 incompatible changes. It is not production-ready; use it for evaluation,
 experiments, and prototypes rather than as a stable dependency.
 
-The current version is 0.5.0. The host algorithm and numeric subsets are
+The current version is 0.5.1. The host algorithm and numeric subsets are
 available, and explicit device execution policies provide element-wise,
 replacement/reversal, reduction, predicate, search, comparison, stable
 compaction, and sorting algorithms; grid collectives use caller-provided
@@ -301,7 +301,7 @@ fails if a device symbol from another CUDA translation unit is not resolved.
 ## CMake integration
 
 ```cmake
-find_package(cu_stl 0.5.0 CONFIG REQUIRED)
+find_package(cu_stl 0.5.1 CONFIG REQUIRED)
 
 add_executable(my_app main.cu)
 target_link_libraries(my_app PRIVATE cu_stl::cu_stl)
