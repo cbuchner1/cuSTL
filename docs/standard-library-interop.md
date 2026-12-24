@@ -81,6 +81,42 @@ device-capable and already part of the cuSTL iterator API. Before adding a new
 alias, record the verification in the table above and confirm that the alias
 does not imply device support for a facility that only works on the host.
 
+## Comparison with libcu++
+
+libcu++ is NVIDIA's CUDA C++ Standard Library (part of CCCL). It is an opt-in,
+incremental host/device subset of the C++ standard library plus CUDA-specific
+extensions, and it does not provide an owning dynamic container library. cuSTL
+supplies the managed-heap container and algorithm layer that libcu++ does not
+cover; the two libraries are complementary rather than supersets.
+
+| Area | cuSTL | libcu++ |
+| --- | --- | --- |
+| Owning dynamic containers | `vector`, `deque`, `list`, `forward_list`, ordered/unordered maps and sets, `string`, `stack`, `queue`, `priority_queue` | None |
+| Fixed-size and non-owning containers | `array`, `bitset`, `span`, `string_view` | `array`, `inplace_vector`, `bitset`, `span`, `mdspan`, `string_view` |
+| Standard utilities | `optional`, `variant`, `charconv`, `functional`, `tuple`, type traits, iterator utilities, and a small range/view layer | Broader: also `expected`, `bit`, `chrono`, `random`, `complex`, `ratio`, `source_location`, `memory`, and more |
+| Algorithms and ranges | Host and device algorithms with explicit execution policies; includes `sort`, `stable_sort`, and `nth_element`; small view layer | Standard algorithms in newer CCCL, plus parallel GPU algorithms with `cuda::execution::gpu`; current docs still list `sort`, `stable_sort`, `nth_element`, `inplace_merge`, and `stable_partition` as unsupported; views are not implemented |
+| Synchronization | Internal per-container lock only; system-scope atomics by default with a device-scope opt-out | Atomics with block/device/system scopes, barriers, latches, semaphores, fences, pipelines, and asynchronous copy |
+| Memory model | Objects and containers live in CUDAManagedHeap's managed heap; host fallback and host-only builds supported | Standard/CUDA memory spaces; no managed-heap ownership layer |
+| CUDA-specific facilities | Cooperative launch helpers, scope-selected execution policies, group algorithms, and device scratch management | PTX, TMA, memory-access properties, warp/thread-group utilities, and work stealing |
+
+The libraries overlap mainly in standard utility headers such as `optional`,
+`variant`, `span`, `string_view`, `charconv`, `tuple`, `functional`,
+`type_traits`, `iterator`, and, in newer toolkits, `algorithm`. Shared header
+names do not imply equal coverage: libcu++ provides range concepts and
+`subrange` with limited range-algorithm support, while cuSTL provides a small
+view layer.
+
+libcu++ scope depends on the CUDA/CCCL version. In particular,
+`<cuda/std/algorithm>` is documented as CCCL 3.2/CUDA 13.2 or newer, and
+parallel GPU algorithms as CCCL 3.4/CUDA 13.4 or newer. cuSTL requires
+CUDAManagedHeap 0.7.3. See the
+[libcu++ documentation](https://nvidia.github.io/cccl/libcudacxx/) for its
+current authoritative scope.
+
+In short: libcu++ is the broader host/device standard-library and
+CUDA-abstraction foundation; cuSTL is the managed-heap owning-container and
+device-algorithm layer. Neither is a superset of the other.
+
 ## Verification record
 
 The current entries were checked with CUDA 12.9 and Clang 22 for

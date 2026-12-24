@@ -14,6 +14,15 @@ cmake --build --preset nvcc
 ctest --preset nvcc --output-on-failure
 ```
 
+The tests build device code on every build. At runtime, a test uses the managed
+heap if a CUDA device with managed memory is available and otherwise exercises
+the host container logic on CUDAManagedHeap's explicit host fallback. Device
+tests skip cleanly when no GPU is present. The default suite contains 168
+GoogleTest cases across 16 test binaries. The host-only preset builds the host
+algorithm, header-structure, and host container-type tests; device tests are not
+built in that mode. The full verification record is in
+[Verification status](design.md#verification-status).
+
 ## Stress tier
 
 The stress tier is opt-in because it is longer-running and scheduling-sensitive:
@@ -106,6 +115,20 @@ cmake --build build --target cu_stl_check_cpu_memcheck
 It covers `test_algorithm`, `test_headers`, and `test_host_types`, and fails on
 definite leaks or memory errors. It is complementary to the CUDA
 compute-sanitizer targets and is not part of the default CTest run.
+
+## Benchmark
+
+An optional performance benchmark uses Google Benchmark v1.10.0, pinned by
+SHA-256. Build and run it with:
+
+```sh
+cmake -S . -B build-bench \
+  -DCMAKE_PREFIX_PATH=/path/to/cu_managed/install \
+  -DCU_STL_BUILD_TESTS=OFF \
+  -DCU_STL_BUILD_BENCHMARKS=ON
+cmake --build build-bench --target custl_benchmark
+./build-bench/benchmarks/custl_benchmark
+```
 
 ## CI note
 

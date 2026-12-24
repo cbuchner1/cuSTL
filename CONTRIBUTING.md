@@ -49,6 +49,12 @@ By making a contribution to this project, I certify that:
 
 The canonical text is available at <https://developercertificate.org/>.
 
+## Reference development environment
+
+The maintainer's reference environment is Ubuntu 22.04 with Clang 22 and the
+CUDA 12.9 toolkit, on an NVIDIA Titan V (compute capability 7.0) with an Intel
+Xeon E3-1271 v3 CPU. The Titan V does not support CUDA 13.
+
 ## Signing off
 
 Add a sign-off line to every commit you author:

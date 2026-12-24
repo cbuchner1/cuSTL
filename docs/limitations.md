@@ -1,0 +1,84 @@
+# Limitations
+
+cuSTL is a device-capable STL subset for the managed heap, not a complete
+implementation of the C++ standard library. The following limitations are
+deliberate or reflect the current implementation.
+
+- No standard allocator parameter; all storage comes from the managed heap.
+- No exceptions in device code: allocation failure traps. Host allocation
+  failures throw `std::bad_alloc` through CUDAManagedHeap.
+- References, pointers, `data()`, and iterators are not individually
+  synchronized. Do not hold them across a mutation by another thread.
+- Public operations are serialized; there is no parallel/readers-writer mode
+  yet. The container lock uses system-scope atomics by default. A target can opt
+  out to device-scope atomics with `CU_STL_DEVICE_SCOPE_LOCKS`; this is faster
+  for device-only contention but is not coherent with host threads or other
+  devices. The setting must be consistent across every translation unit in a
+  program.
+- `map` and `set` use a treap, giving expected `O(log n)` operations. They do
+  not provide a worst-case complexity guarantee.
+- Cross-type merge is available for `map`/`multimap`, `set`/`multiset`,
+  `unordered_map`/`unordered_multimap`, and `unordered_set`/`unordered_multiset`,
+  including different hash and equality policies.
+- Most newer sequence/search/set/permutation device algorithms remain
+  `device_single_thread`-only and reject group policies with a static_assert.
+  The classic algorithms `is_partitioned`, `swap_ranges`, `replace_copy`,
+  `replace_copy_if`, `reverse_copy`, `remove_copy`, `remove_copy_if`, and
+  `partition_copy` have group-policy overloads; the compaction forms require
+  `device_scratch`. `accumulate`, `partial_sum`, and `adjacent_difference`
+  remain `device_single_thread`-only.
+- `list::sort` and `forward_list::sort` use stable node-relinking merge sorts
+  with `O(n log n)` worst-case cost. `nth_element` uses median-of-three
+  quickselect with average linear cost; adversarial inputs can approach
+  quadratic cost.
+- cuSTL exposes device-capable implementations rather than host-only
+  standard-library forwarding headers or aliases. Host-only forwarding
+  wrappers for facilities such as timekeeping, randomness, type-erased
+  callables, floating-point formatting, and string parsing are intentionally
+  not provided.
+- The utility layer retains deliberate gaps: `optional` lacks
+  `bad_optional_access` and `value()` throws `std::out_of_range` on the host;
+  ranges provide `all`, `iota`, `transform`, `filter`, `take`, `drop`, and
+  `reverse` without pipeline adaptor composition. `filter` and `take` are
+  forward-only views, `reverse` requires a bidirectional underlying range, and
+  the range overloads operate on lvalue ranges rather than owning rvalue ranges.
+  The concept layer covers the range-category, view, borrowed, common, sentinel,
+  and iterator concepts listed in the `<cu_stl/ranges>` table entry, but not the
+  complete C++20 concept hierarchy.
+- `<cu_stl/variant>` stores alternatives inline and is device-capable, but it
+  does not provide `bad_variant_access`, converting constructors between
+  different variant types, multi-variant `visit`, or the full standard
+  exception-safety model. Wrong-alternative access throws `std::out_of_range`
+  on the host and traps on the device.
+- Floating-point `charconv` overloads are not implemented. Integer
+  `to_chars`/`from_chars` are device-capable, use `cu_stl::errc`, and support
+  bases 2-36.
+- Custom allocators and some less commonly used STL member functions are not
+  implemented yet.
+- `vector`, `list`, `forward_list`, `deque`, `map`, `multimap`, `set`,
+  `multiset`, the unordered containers, `array`, `bitset`, `basic_string`,
+  `vector<bool>`, and `basic_string_view` expose iterators and the common
+  begin/end helpers. `forward_list` is forward-only. The unordered containers
+  provide bucket-local iteration. Reverse and move iterators currently use
+  cuSTL's adapters; standard `std::reverse_iterator` and `std::move_iterator`
+  are also device-usable and are aliasing candidates.
+- `basic_string` has no small-string optimization and no allocator. It allocates
+  a managed character buffer for non-empty strings and is not ABI-compatible
+  with `std::string`. `CharT` must be trivially copyable and trivially
+  destructible.
+- `deque` is a single managed ring buffer, not a block-map deque. Growth moves
+  elements, so reallocation invalidates references and iterators; this is weaker
+  than the reference-stability guarantee of `std::deque` at the two ends.
+- `array` derives from `cu_managed::HostFallbackObject` and carries a lock, so it is not an
+  aggregate like `std::array`. Exact-size brace construction is supported by a
+  variadic constructor; `array<T, N> a{}` default-initializes the elements.
+- `vector<bool>` uses bit-packed storage and proxy references/iterators.
+  `string_view` is a non-owning, unlocked view; the referenced characters must
+  outlive it and must not be mutated concurrently.
+- The adaptors derive from `cu_managed::HostFallbackObject`. `stack` and `queue` delegate
+  synchronization to their underlying container; `priority_queue` holds its own
+  lock because a push or pop is a multi-step heap operation.
+- There are no virtual functions. CUDA host and device vtables are not
+  interchangeable.
+- CUDAManagedHeap currently supports one process-global heap and one device per
+  heap; cuSTL inherits that constraint.

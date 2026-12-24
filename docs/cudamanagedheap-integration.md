@@ -83,19 +83,81 @@ managed heap is required. The host fallback still needs the normal lifetime
 rules for `Object` nodes and arrays.
 
 
+## Configure helper
+
+`cu_stl_configure()` is the convenience wrapper around
+`cu_managed_configure()`, `cu_managed_enable_managed_objects()`, and
+`cu_managed_enable_host_api()`. cuSTL itself only needs the managed-object mode.
+If the rest of the application also expects CUDAManagedHeap's global device
+`new`/`delete` replacement, additionally call
+`cu_managed_enable_global_heap(my_app)`; that is independent of cuSTL.
+
+## Device linking
+
+`cu_stl_configure()` calls CUDAManagedHeap's managed-object helper, which sets
+`CUDA_SEPARABLE_COMPILATION ON` and applies the compiler-specific flags needed
+for device-side `Object` allocation. Final targets that contain CUDA sources are
+device-linked by CMake. cuSTL is header-only, so the final link belongs to the
+consuming executable or shared library. The test suite includes a
+two-translation-unit device-link test that fails if a device symbol from another
+CUDA translation unit is not resolved.
+
+## Managed object and container ownership
+
+A container object passed to a kernel must live in managed memory. A normal
+stack object is host-only; the pinned-stack example is the exception, because it
+uses a CUDA-mapped pinned stack with device-scope locks.
+
+A container allocated on the host stack is fine for host-only use. For a
+device-visible object, use `new`, `cu_managed::make_host_unique<T>(...)`, or
+another allocation mechanism that places the object in managed memory. Do not
+destroy the heap while container objects or iterators still reference it.
+
+cuSTL itself does not use `std::unique_ptr` or `std::shared_ptr`. If you need a
+smart pointer for a managed container or other managed data, use the managed
+smart pointers from `<cu_managed/memory>` (for example
+`cu_managed::make_host_unique`, `cu_managed::make_managed_shared`, and their
+device-side counterparts). Host-owned managed objects are created with
+`make_host_unique<T>(...)`; the returned pointer owns the object and the device
+may use `get()` but does not own it. See
+[Host fallback](design.md#host-fallback) for the allocation split between
+contiguous buffers and `Object` nodes.
+
 ## Heap configuration
 
-cuSTL is header-only and does not own a heap configuration of its own. Each
-consuming target must call `cu_stl_configure(target ...)`; the extra arguments
-are forwarded to `cu_managed_configure(target ...)` and generate that target's
+Heap layout parameters are compile-time settings, not runtime options selected by
+`find_package()` or by `initHeap()`. cuSTL is an interface library and cannot
+itself be configured; configure each consumer target through
+`cu_stl_configure(target ...)`. Every argument after the target is forwarded to
+`cu_managed_configure()`, which generates that target's
 `cu_managed::heap_config`.
 
-This matters when the final device link also contains a library with different
-heap parameters, such as another project. All targets contributing device code to one
-final link must use the same generated configuration. Passing a different
-configuration to `cu_stl_configure()` produces a configuration-anchor mismatch
-at link time (or a runtime signature mismatch across a shared-library boundary
-when `initHeap()` is called).
+If the final device link also contains another library that uses CUDAManagedHeap
+with non-default parameters, pass those same parameters to
+`cu_stl_configure()`. For example, if another project uses this configuration:
+
+```cmake
+cu_stl_configure(my_app
+    PAGESIZE 32768
+    ACCESS_BLOCKS 8
+    REGIONSIZE 16
+    WASTEFACTOR 2
+    MIN_CHUNK_SIZE 0x20
+    DATA_ALIGNMENT 0x20
+    RESET_FREED_PAGES ON
+    LARGE_ALLOCATIONS ON
+    USE_COALESCING ON)
+```
+
+Every target that compiles managed headers or contributes device code to the
+final link must see the same generated `cu_managed::heap_config`. A mismatch is
+normally rejected at link time by CUDAManagedHeap's configuration anchor; across
+a shared-library boundary the runtime signature check in `initHeap()` is the
+remaining guard. Two libraries with incompatible heap configurations cannot be
+combined into one final device link; one must be reconfigured.
+
+`cu_stl_configure(my_app)` with no arguments selects CUDAManagedHeap's defaults.
+Do not use the no-argument form alongside a non-default library configuration.
 
 `find_package(cu_stl)` does not accept heap parameters, and cuSTL's interface
 target cannot be passed to `cu_managed_configure()`. Configure the executable or
@@ -103,8 +165,16 @@ shared library that compiles the managed code, using the same parameter list as
 the other library. Runtime `initHeap(memsize, maxmemsize)` arguments select only
 arena sizes and do not replace the compile-time configuration.
 
-For cuSTL's own tests, examples, and benchmarks, the cache variable
-`CU_STL_HEAP_PARAMETERS` applies the same parameter list to every cuSTL target.
-It is only a convenience for validating cuSTL under another configuration; it
-does not change the requirement that an application's final target call
-`cu_stl_configure()` explicitly.
+To run cuSTL's own test, example, or benchmark targets with another library's
+configuration, pass the parameter list through the cache variable
+`CU_STL_HEAP_PARAMETERS`:
+
+```sh
+cmake -S . -B build/another-project -DCMAKE_PREFIX_PATH=/path/to/cu_managed \
+  -DCU_STL_HEAP_PARAMETERS='PAGESIZE;32768;ACCESS_BLOCKS;8;REGIONSIZE;16;WASTEFACTOR;2;MIN_CHUNK_SIZE;0x20;DATA_ALIGNMENT;0x20;RESET_FREED_PAGES;ON;LARGE_ALLOCATIONS;ON;USE_COALESCING;ON'
+```
+
+That variable affects only cuSTL's own targets; consumers still call
+`cu_stl_configure()` explicitly. It is only a convenience for validating cuSTL
+under another configuration; it does not change the requirement that an
+application's final target call `cu_stl_configure()` explicitly.

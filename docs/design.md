@@ -180,7 +180,8 @@ that do not use `cu_stl_configure()` can define
 `CU_STL_DEVICE_SCOPE_LOCKS=1` directly. The setting must be identical in every
 translation unit of a program. A per-target override is safe only when the
 target is a separate final program, as with the pinned-stack example, or when
-every shared object loaded into the process makes the same choice.
+every shared object loaded into the process makes the same choice. In a
+host-only build the lock uses host atomics; there is no device-side atomic path.
 
 Lock coverage is consistent across the library. Every public method that reads
 or writes mutable container state acquires the container lock. Methods that
@@ -312,15 +313,45 @@ failure traps through CUDAManagedHeap. The implementation avoids
 than recoverable. Host methods that validate indices/iterators throw
 `std::out_of_range`; the corresponding device methods trap.
 
+## Implementation status
+
+The host algorithm and numeric subsets are available, and explicit device
+execution policies provide element-wise,
+replacement/reversal, reduction, predicate, search, comparison, stable
+compaction, and sorting algorithms; grid collectives use caller-provided
+scratch. Element queries, device `inner_product`, device `reduce`, and device
+`inclusive_scan`/`exclusive_scan` are available; generic device algorithms
+accept forward iterators, `reverse` accepts bidirectional iterators, and
+sorting remains random-access. `accumulate`, `partial_sum`, and
+`adjacent_difference` are available on the device only with
+`device_single_thread`; group-policy calls are rejected with a static_assert.
+The newer sequence/search/set/permutation device algorithms are likewise
+`device_single_thread`-only and reject group policies with a static_assert.
+
+The current implementation adds container value comparisons, sequence range
+constructor / `assign` / insertion APIs, list and forward-list member
+algorithms, modern associative insertion, hint, node-handle, `extract`, and
+`merge` APIs, `optional`, `variant`, and `span`, a ranges/views layer with
+range concepts, callable utilities, and expanded string search and conversion
+facilities. It also adds the C++20
+container `erase`/`erase_if` free functions, the remaining classic algorithms,
+integer `charconv`, `transform_reduce` and the transform scans, and the
+device-capable `iter_reference_t` trait. Standard `<limits>`, `<numbers>`, and
+standard iterator adaptors are used directly where they are device-usable; see
+[Standard library interoperability](standard-library-interop.md).
+
 ## Future targets
 
-The requested extension set, the host algorithm and numeric subsets, and the
-device algorithms are implemented. Generic device algorithms accept forward
-iterators, `reverse` accepts bidirectional iterators, and sorting remains
-random-access. Further possible targets include single-pass input/output
-iterator support, completion of the ranges concept hierarchy and adaptor
-composition, and device-capable equivalents of currently absent host-only
-facilities.
+Remaining candidates include:
+
+- single-pass input/output iterator support;
+- completion of the ranges concept hierarchy and adaptor composition;
+- group-policy overloads for the remaining device algorithms;
+- device-capable equivalents of currently absent host-only facilities where
+  practical.
+
+See [device algorithm notes](device-algorithms.md#next-work) for algorithm-level
+work.
 
 ## Verification status
 
@@ -386,8 +417,9 @@ On an nVidia TITAN V (compute capability 7.0, driver 580.196.11, CUDA 12.9),
 both compiler presets build and all CTest binaries pass. That includes the
 CUDA-thread concurrent writes, host/device concurrent vector writes and
 snapshots, local device-side container operations, device-created containers,
-and the two-translation-unit device-link test. The complete nvcc test suite
-also passes `compute-sanitizer --tool memcheck` with zero errors.
+and the two-translation-unit device-link test. The default suite contains 168
+GoogleTest cases across 16 test binaries. The complete nvcc test suite also
+passes `compute-sanitizer --tool memcheck` with zero errors.
 
 Repeat the verification with:
 

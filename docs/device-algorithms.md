@@ -7,6 +7,11 @@ forward output iterators. `reverse` requires bidirectional iterators, and
 `sort`, `stable_sort`, and `partial_sort` require random-access iterators.
 Single-pass input-only and output-only iterators are not supported.
 
+Device parallelism is built on CUDA's `cooperative_groups` API. Explicit
+execution policies select a thread block, a thread-block tile, a coalesced
+group, or a grid group; grid-scope collectives use the caller-provided scratch
+buffer and a cooperative launch.
+
 ```cpp
 #include <cooperative_groups.h>
 #include <cu_stl/algorithm>
