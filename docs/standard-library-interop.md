@@ -109,7 +109,7 @@ view layer.
 libcu++ scope depends on the CUDA/CCCL version. In particular,
 `<cuda/std/algorithm>` is documented as CCCL 3.2/CUDA 13.2 or newer, and
 parallel GPU algorithms as CCCL 3.4/CUDA 13.4 or newer. cuSTL requires
-CUDAManagedHeap 0.7.3. See the
+CUDAManagedHeap 0.7.4. See the
 [libcu++ documentation](https://nvidia.github.io/cccl/libcudacxx/) for its
 current authoritative scope.
 

@@ -117,7 +117,7 @@ and does not lock.
 
 The mutex word lives in the container object, which is usually in managed
 memory. By default `cu_stl::detail::mutex` aliases `cu_managed::system_mutex`
-from CUDAManagedHeap 0.7.3. That mutex uses `std::atomic_ref` on the host and
+from CUDAManagedHeap 0.7.4. That mutex uses `std::atomic_ref` on the host and
 `cuda::atomic_ref` with `cuda::thread_scope_system` on the device. Host
 contenders call `std::this_thread::yield()`; device contenders use a short
 `__nanosleep` backoff on SM 7x and newer.
@@ -243,7 +243,7 @@ pinned-stack example exercises the device-scope opt-out.
   initialized before any container storage, node, or raw buffer is constructed.
   Host-only use may instead run without an active heap through the explicit
   host fallback described below; that mode is not device-capable.
-- cuSTL uses CUDAManagedHeap 0.7.3's lifetime helpers (`construct_at`, `destroy_at`,
+- cuSTL uses CUDAManagedHeap 0.7.4's lifetime helpers (`construct_at`, `destroy_at`,
   `destroy_range`, `relocate_construct`) and RAII storage
   (`managed_raw_array<T, allocation_fallback::host_malloc>`, which delegates to
   the new `managed_raw_allocation`) directly from `<cu_managed/memory>`. The

@@ -1,6 +1,6 @@
 # CUDAManagedHeap integration
 
-cuSTL requires CUDAManagedHeap 0.7.3 exactly as the CMake package `cu_managed`.
+cuSTL requires CUDAManagedHeap 0.7.4 exactly as the CMake package `cu_managed`.
 That version provides the helper implementations cuSTL previously carried
 locally:
 
@@ -15,9 +15,15 @@ locally:
 - `is_heap_aligned_v<T>` / `is_heap_aligned<T>()` for compile-time alignment
   diagnostics.
 
+cuSTL containers currently require their element and node types to satisfy
+`is_heap_aligned_v<T>` for the configured heap alignment. Over-aligned
+container element or node types are therefore rejected at compile time;
+over-aligned raw allocations available from CUDAManagedHeap 0.7.4 are not yet
+used by cuSTL containers.
+
 ## System-scope atomics
 
-CUDAManagedHeap 0.7.3's public system-scope atomic facade has two modes:
+CUDAManagedHeap 0.7.4's public system-scope atomic facade has two modes:
 
 - `system_atomic_ref<T>` (`Local = true`, the default) uses
   `std::atomic_ref` on the host and `cuda::atomic_ref<T, thread_scope_system>`
@@ -27,7 +33,7 @@ CUDAManagedHeap 0.7.3's public system-scope atomic facade has two modes:
 
 cuSTL does not use `system_atomic_ref` directly in its container code. In the
 default configuration its container lock is `cu_managed::system_mutex`, which
-CUDAManagedHeap 0.7.3 implements through `system_atomic_ref<unsigned int, true>`.
+CUDAManagedHeap 0.7.4 implements through `system_atomic_ref<unsigned int, true>`.
 That is the correct layer for a lock shared between host and device. The
 `std::atomic<bool>` used by one host test to coordinate host threads
 intentionally remains a host-only test primitive.

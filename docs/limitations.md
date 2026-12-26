@@ -5,6 +5,12 @@ implementation of the C++ standard library. The following limitations are
 deliberate or reflect the current implementation.
 
 - No standard allocator parameter; all storage comes from the managed heap.
+- Containers and their node types require `alignof(T) <=
+  cu_managed::heap_config::dataAlignment` (16 bytes by default). Over-aligned
+  element or node types are rejected at compile time by static assertions.
+  CUDAManagedHeap 0.7.4 can over-align raw allocations, but cuSTL containers do
+  not use that path yet. Raise the configured heap alignment if a container
+  needs a larger alignment.
 - No exceptions in device code: allocation failure traps. Host allocation
   failures throw `std::bad_alloc` through CUDAManagedHeap.
 - References, pointers, `data()`, and iterators are not individually
