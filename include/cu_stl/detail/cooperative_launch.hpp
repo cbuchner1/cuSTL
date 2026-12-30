@@ -4,8 +4,11 @@
 
 #pragma once
 
-// Internal cooperative-launch mechanics. Public callers select the scope
-// through cu_stl::launch<Scope>() / launch_ex<Scope>() in <cu_stl/cooperative>.
+// Internal launch mechanics. Public callers select the scope through
+// cu_stl::launch<Scope>() / launch_ex<Scope>() in <cu_stl/cooperative>.
+//
+// The launch itself is delegated to the neutral cuLaunch launcher. This header
+// only translates cuSTL's scope tags and raw launch shape into a cuLaunch plan.
 
 #include "config.hpp"
 
@@ -14,118 +17,21 @@
 #include <cu_stl/type_traits>
 #include <cu_stl/utility>
 
+#include <cu_launch/device_properties.hpp>
+#include <cu_launch/launch_plan.hpp>
+#include <cu_launch/launch_request.hpp>
+#include <cu_launch/launcher.hpp>
+
 #include <cuda_runtime.h>
 
 #include <cstddef>
+#include <limits>
 #include <utility>
 
 namespace cu_stl
 {
   namespace detail
   {
-    template<class Kernel>
-    __host__ cudaError_t cooperative_max_blocks_checked_impl(
-        Kernel kernel, dim3 block, std::size_t dynamic_shared,
-        int& maximum_blocks)
-    {
-      maximum_blocks = 0;
-      int device = 0;
-      cudaError_t error = cudaGetDevice(&device);
-      if(error != cudaSuccess)
-        return error;
-
-      int supported = 0;
-      error = cudaDeviceGetAttribute(&supported, cudaDevAttrCooperativeLaunch,
-                                     device);
-      if(error != cudaSuccess)
-        return error;
-      if(supported == 0)
-        return cudaErrorNotSupported;
-
-      const int block_size =
-          static_cast<int>(block.x * block.y * block.z);
-      if(block_size <= 0)
-        return cudaErrorInvalidConfiguration;
-      int blocks_per_sm = 0;
-      error = cudaOccupancyMaxActiveBlocksPerMultiprocessor(
-          &blocks_per_sm, kernel, block_size, dynamic_shared);
-      if(error != cudaSuccess)
-        return error;
-
-      int multiprocessor_count = 0;
-      error = cudaDeviceGetAttribute(&multiprocessor_count,
-                                     cudaDevAttrMultiProcessorCount,
-                                     device);
-      if(error != cudaSuccess)
-        return error;
-
-      maximum_blocks = blocks_per_sm * multiprocessor_count;
-      return cudaSuccess;
-    }
-
-    template<class Kernel>
-    __host__ int cooperative_max_blocks_impl(
-        Kernel kernel, dim3 block, std::size_t dynamic_shared)
-    {
-      int maximum_blocks = 0;
-      if(cooperative_max_blocks_checked_impl(
-             kernel, block, dynamic_shared, maximum_blocks) != cudaSuccess)
-        return 0;
-      return maximum_blocks;
-    }
-
-    template<class Kernel, class Arguments, std::size_t... I>
-    __host__ cudaError_t launch_cooperative_impl(
-        Kernel kernel,
-        dim3 grid,
-        dim3 block,
-        cudaStream_t stream,
-        std::size_t dynamic_shared,
-        Arguments& arguments,
-        std::index_sequence<I...>)
-    {
-      if constexpr(sizeof...(I) == 0)
-      {
-        return ::cudaLaunchCooperativeKernel(
-            reinterpret_cast<const void*>(kernel), grid, block, nullptr,
-            dynamic_shared, stream);
-      }
-      else
-      {
-        void* kernel_arguments[] = {
-            static_cast<void*>(&cu_stl::get<I>(arguments))...};
-        return ::cudaLaunchCooperativeKernel(
-            reinterpret_cast<const void*>(kernel), grid, block,
-            kernel_arguments, dynamic_shared, stream);
-      }
-    }
-
-    template<class Kernel, class Arguments, std::size_t... I>
-    __host__ cudaError_t launch_kernel_impl(
-        Kernel kernel,
-        dim3 grid,
-        dim3 block,
-        cudaStream_t stream,
-        std::size_t dynamic_shared,
-        Arguments& arguments,
-        std::index_sequence<I...>)
-    {
-      if constexpr(sizeof...(I) == 0)
-      {
-        return ::cudaLaunchKernel(
-            reinterpret_cast<const void*>(kernel), grid, block, nullptr,
-            dynamic_shared, stream);
-      }
-      else
-      {
-        void* kernel_arguments[] = {
-            static_cast<void*>(&cu_stl::get<I>(arguments))...};
-        return ::cudaLaunchKernel(
-            reinterpret_cast<const void*>(kernel), grid, block,
-            kernel_arguments, dynamic_shared, stream);
-      }
-    }
-
     template<class Scope>
     struct is_launch_scope : false_type
     {
@@ -156,8 +62,55 @@ namespace cu_stl
     {
     };
 
-    template<class Kernel, class... Args>
-    __host__ cudaError_t launch_cooperative_ex(
+    // coalesced_scope is a cooperative-group execution policy, not a neutral
+    // team-size scope. Its existing launch helper is ordinary; the plan uses
+    // the neutral Unspecified scope rather than pretending it is Block.
+    constexpr cu_launch::ScopeKind launch_scope_kind(
+        execution::block_scope) noexcept
+    {
+      return cu_launch::ScopeKind::Block;
+    }
+
+    constexpr cu_launch::ScopeKind launch_scope_kind(
+        execution::coalesced_scope) noexcept
+    {
+      return cu_launch::ScopeKind::Unspecified;
+    }
+
+    template<unsigned int Size>
+    constexpr cu_launch::ScopeKind launch_scope_kind(
+        execution::tile_scope<Size>) noexcept
+    {
+      return cu_launch::ScopeKind::Tile;
+    }
+
+    constexpr cu_launch::ScopeKind launch_scope_kind(
+        execution::grid_scope) noexcept
+    {
+      return cu_launch::ScopeKind::Grid;
+    }
+
+    constexpr cu_launch::ScopeKind launch_scope_kind(
+        execution::thread_scope) noexcept
+    {
+      return cu_launch::ScopeKind::Thread;
+    }
+
+    template<class Scope>
+    constexpr unsigned int launch_scope_tile_size(Scope) noexcept
+    {
+      return 1;
+    }
+
+    template<unsigned int Size>
+    constexpr unsigned int launch_scope_tile_size(
+        execution::tile_scope<Size>) noexcept
+    {
+      return Size;
+    }
+
+    template<class Scope, class Kernel, class... Args>
+    __host__ cudaError_t launch_with_shape(
         Kernel kernel,
         dim3 grid,
         dim3 block,
@@ -165,28 +118,45 @@ namespace cu_stl
         std::size_t dynamic_shared,
         Args&&... args)
     {
-      if(grid.x == 0 || grid.y == 0 || grid.z == 0 ||
-         block.x == 0 || block.y == 0 || block.z == 0)
-        return cudaErrorInvalidConfiguration;
+      static_assert(is_launch_scope<Scope>::value,
+                    "unknown cuSTL launch scope");
+      cu_launch::LaunchRequest request;
+      request.scope = launch_scope_kind(Scope{});
+      request.tileSize = launch_scope_tile_size(Scope{});
+      request.grid = cu_launch::Dim3{grid.x, grid.y, grid.z};
+      request.block = cu_launch::Dim3{block.x, block.y, block.z};
+      request.dynamicSharedBytes = dynamic_shared;
 
-      int maximum_blocks = 0;
-      cudaError_t error = cooperative_max_blocks_checked_impl(
-          kernel, block, dynamic_shared, maximum_blocks);
+      cu_launch::LaunchPlan plan;
+      const cudaError_t error =
+          cu_launch::make_launch_plan_from_shape(request, plan);
       if(error != cudaSuccess)
         return error;
+      return cu_launch::launch_with_plan(
+          kernel, plan, stream, cu_stl::forward<Args>(args)...);
+    }
 
-      const std::size_t grid_blocks = static_cast<std::size_t>(grid.x) *
-                                      static_cast<std::size_t>(grid.y) *
-                                      static_cast<std::size_t>(grid.z);
-      if(maximum_blocks <= 0 ||
-         grid_blocks > static_cast<std::size_t>(maximum_blocks))
-        return cudaErrorInvalidConfiguration;
+    template<class Kernel>
+    __host__ int cooperative_max_blocks_impl(
+        Kernel kernel, dim3 block, std::size_t dynamic_shared)
+    {
+      cu_launch::DeviceProperties device;
+      if(cu_launch::query_current_device_properties(device) != cudaSuccess)
+        return 0;
+      if(!device.supportsCooperativeLaunch)
+        return 0;
 
-      auto arguments =
-          cu_stl::make_tuple(cu_stl::forward<Args>(args)...);
-      return launch_cooperative_impl(
-          kernel, grid, block, stream, dynamic_shared, arguments,
-          std::make_index_sequence<sizeof...(Args)>{});
+      cu_launch::OccupancyInfo occupancy;
+      const unsigned int block_threads =
+          block.x * block.y * block.z;
+      if(cu_launch::query_occupancy(
+             kernel, block_threads, dynamic_shared, device, occupancy) !=
+         cudaSuccess)
+        return 0;
+      if(occupancy.maxActiveGridBlocks >
+         static_cast<unsigned long long>(std::numeric_limits<int>::max()))
+        return std::numeric_limits<int>::max();
+      return static_cast<int>(occupancy.maxActiveGridBlocks);
     }
   } // namespace detail
 } // namespace cu_stl

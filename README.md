@@ -65,7 +65,7 @@ coverage, concurrency behavior, and packaging are subject to change, including
 incompatible changes. It is not production-ready; use it for evaluation,
 experiments, and prototypes rather than as a stable dependency.
 
-The current version is 0.5.1. See
+The current version is 0.5.2. See
 [Implementation status](docs/design.md#implementation-status) for current
 algorithm coverage and
 [Verification status](docs/design.md#verification-status) for the verification
@@ -75,8 +75,8 @@ Requirements:
 
 - CMake 3.20 or newer
 - C++20 host and device code (CUDA 12.9 is the tested CUDA release)
-- cuManaged 0.7.5 installed as the CMake package `cu_managed`
-- cuLaunch 0.1 installed as the CMake package `cu_launch`
+- cuManaged 0.7.6 installed as the CMake package `cu_managed`
+- cuLaunch 0.2.0 installed as the CMake package `cu_launch`
 - CUDA compute capability 7.0 or newer (cuManaged requires system-scope
   atomics)
 - cuManaged's normal toolchain requirements, including relocatable device
@@ -84,7 +84,17 @@ Requirements:
 
 ## Building
 
-Install cuManaged 0.7.5 and cuLaunch 0.1 first. From their checkouts:
+By default, a top-level source build prefers installed packages and fetches
+pinned cuManaged/cuLaunch revisions only when they are missing. Set
+`-DCU_STL_FETCH_DEPS=OFF` to require installed packages, or `ON` to enable the
+fallback when cuSTL is included as a subproject. The cache variables
+`CU_STL_CU_MANAGED_REVISION` and `CU_STL_CU_LAUNCH_REVISION` pin the fetched
+release tags (`v0.7.6` and `v0.2.0` by default); use `FETCHCONTENT_SOURCE_DIR_*` for offline/local checkouts. Host-only
+fallback configures the cuManaged repository root with
+`CU_MANAGED_HOST_ONLY=ON`, so no `SOURCE_SUBDIR host` is needed.
+
+You can instead install cuManaged 0.7.6 and cuLaunch 0.2.0 first. From their
+checkouts:
 
 ```sh
 cmake -S /path/to/cuManaged -B cuda-managed-build \
@@ -194,7 +204,7 @@ complete list, caveats, and run commands. CMake provides the aggregate targets
 ## CMake integration
 
 ```cmake
-find_package(cu_stl 0.5.1 CONFIG REQUIRED)
+find_package(cu_stl 0.5.2 CONFIG REQUIRED)
 
 add_executable(my_app main.cu)
 target_link_libraries(my_app PRIVATE cu_stl::cu_stl)
@@ -268,7 +278,7 @@ enabled. A scheduled job checks external links.
 - [Standard library interoperability](docs/standard-library-interop.md)
 - [cuManaged integration notes](docs/cumanaged-integration.md)
 - [Testing tiers](docs/testing.md)
-- [cuManaged 0.7.5 documentation](https://github.com/cbuchner1/cuManaged)
+- [cuManaged 0.7.6 documentation](https://github.com/cbuchner1/cuManaged)
 
 ## Author
 

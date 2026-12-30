@@ -52,24 +52,9 @@ namespace cu_stl
       std::size_t dynamic_shared,
       Args&&... args)
   {
-    static_assert(detail::is_launch_scope<Scope>::value,
-                  "unknown cuSTL launch scope");
-    if(grid.x == 0 || grid.y == 0 || grid.z == 0 ||
-       block.x == 0 || block.y == 0 || block.z == 0)
-      return cudaErrorInvalidConfiguration;
-    if constexpr(is_same<Scope, execution::grid_scope>::value)
-    {
-      return detail::launch_cooperative_ex(
-          kernel, grid, block, stream, dynamic_shared,
-          cu_stl::forward<Args>(args)...);
-    }
-    else
-    {
-      auto arguments = cu_stl::make_tuple(cu_stl::forward<Args>(args)...);
-      return detail::launch_kernel_impl(
-          kernel, grid, block, stream, dynamic_shared, arguments,
-          std::make_index_sequence<sizeof...(Args)>{});
-    }
+    return detail::launch_with_shape<Scope>(
+        kernel, grid, block, stream, dynamic_shared,
+        cu_stl::forward<Args>(args)...);
   }
 
   /** Launch a kernel on the default stream for the selected scope. */
@@ -88,6 +73,9 @@ namespace cu_stl
    * plan can all be passed here. If the plan also exposes a
    * `dynamicSharedBytes` field (as Jacusi's shared-memory-aware LaunchPlan
    * does), that dynamic shared-memory request is forwarded automatically.
+   *
+   * For a neutral cuLaunch plan, prefer launch_with_plan() instead; it applies
+   * the complete device/opt-in/carveout/cooperative contract.
    */
   template<class Scope, class Kernel, class Plan, class... Args>
     requires requires(const Plan& plan) {

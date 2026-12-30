@@ -226,10 +226,19 @@ cudaError_t error = cu_stl::launch<cu_stl::execution::grid_scope>(
   distinct from `coalesced_scope`, which remains a cooperative-group execution
   policy and is not accepted as a neutral Thread-scope alias.
 
-The helper returns `cudaErrorNotSupported` when the device lacks cooperative
-launch and `cudaErrorInvalidConfiguration` when the grid exceeds the
-cooperative occupancy limit. The scope tags are host-side declarations; the
-kernel still creates its own `cooperative_groups` handle and execution policy.
+The legacy shape helpers produce a neutral cuLaunch plan and delegate
+validation and launch to `<cu_launch/launcher.hpp>`; they no longer keep a
+parallel occupancy/cooperative launch implementation. For a neutral cuLaunch
+plan, `launch_with_plan()` remains the primary entry point and applies the full
+device/opt-in/carveout/cooperative contract. The scope tags are host-side
+declarations; the kernel still creates its own `cooperative_groups` handle and
+execution policy.
+
+The legacy shape mapping is `thread_scope` to Thread, `tile_scope<Size>` to
+Tile, `block_scope` to Block, `grid_scope` to Grid, and `coalesced_scope` to
+the neutral Unspecified scope. Coalesced is represented as Unspecified because
+it describes a cooperative-group policy rather than a team-size mapping; it
+still uses an ordinary launch.
 
 Block, tile, and coalesced policies use ordinary kernel launches. Only grid
 policies require the cooperative launch helper. The scope tags make the launch

@@ -8,7 +8,7 @@ deliberate or reflect the current implementation.
 - Containers and their node types require `alignof(T) <=
   cu_managed::heap_config::dataAlignment` (16 bytes by default). Over-aligned
   element or node types are rejected at compile time by static assertions.
-  cuManaged 0.7.5 can over-align raw allocations, but cuSTL containers do
+  cuManaged 0.7.6 can over-align raw allocations, but cuSTL containers do
   not use that path yet. Raise the configured heap alignment if a container
   needs a larger alignment.
 - No exceptions in device code: allocation failure traps. Host allocation
