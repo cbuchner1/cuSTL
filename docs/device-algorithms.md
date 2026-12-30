@@ -221,6 +221,14 @@ cudaError_t error = cu_stl::launch<cu_stl::execution::grid_scope>(
   the required attributes before launching. The
   `launch_with_plan<Scope>(kernel, plan, stream, args...)` overload also
   rejects a plan whose recorded scope does not match the host scope tag.
+- `prepare_launch<Scope>(kernel, grid, block, dynamic_shared, prepared)`
+  prepares a cached `cu_launch::PreparedLaunch` for a raw shape. The prepared
+  object can be reused with
+  `launch<Scope>(kernel, prepared, args...)`,
+  `launch_ex<Scope>(kernel, prepared, stream, args...)`, and
+  `launch_with_plan(kernel, prepared, stream, args...)`.
+  `prepare_launch<Scope>(kernel, plan, prepared)` provides the same caching for
+  a neutral plan, and prepared launches are scope-checked.
 - `execution::thread_scope` maps to Jacusi's Thread execution scope: one
   independent work item per thread with ordinary launch semantics. It is
   distinct from `coalesced_scope`, which remains a cooperative-group execution

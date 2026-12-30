@@ -57,6 +57,54 @@ namespace cu_stl
         cu_stl::forward<Args>(args)...);
   }
 
+  /**
+   * Prepare cached kernel-property and cooperative-occupancy data for a raw
+   * launch shape. The prepared object is tied to the current device and can
+   * be reused with the prepared overloads of launch(), launch_ex(), and
+   * launch_with_plan().
+   */
+  template<class Scope, class Kernel>
+  __host__ cudaError_t prepare_launch(
+      Kernel kernel,
+      dim3 grid,
+      dim3 block,
+      std::size_t dynamic_shared,
+      cu_launch::PreparedLaunch& prepared)
+  {
+    cu_launch::LaunchPlan plan;
+    const cudaError_t error = detail::make_launch_plan_with_shape<Scope>(
+        grid, block, dynamic_shared, plan);
+    if(error != cudaSuccess)
+      return error;
+    return cu_launch::prepare_launch(kernel, plan, prepared);
+  }
+
+  /** Prepare a raw launch shape with no dynamic shared memory. */
+  template<class Scope, class Kernel>
+  __host__ cudaError_t prepare_launch(
+      Kernel kernel,
+      dim3 grid,
+      dim3 block,
+      cu_launch::PreparedLaunch& prepared)
+  {
+    return prepare_launch<Scope>(
+        kernel, grid, block, 0, prepared);
+  }
+
+  /** Launch a prepared raw shape with an explicit stream. */
+  template<class Scope, class Kernel, class... Args>
+  __host__ cudaError_t launch_ex(
+      Kernel kernel,
+      const cu_launch::PreparedLaunch& prepared,
+      cudaStream_t stream,
+      Args&&... args)
+  {
+    if(!detail::launch_shape_matches<Scope>(prepared.plan))
+      return cudaErrorInvalidConfiguration;
+    return cu_launch::launch_prepared(
+        kernel, prepared, stream, cu_stl::forward<Args>(args)...);
+  }
+
   /** Launch a kernel on the default stream for the selected scope. */
   template<class Scope, class Kernel, class... Args>
   __host__ cudaError_t launch(Kernel kernel, dim3 grid, dim3 block,
@@ -64,6 +112,18 @@ namespace cu_stl
   {
     return launch_ex<Scope>(kernel, grid, block, 0, 0,
                             cu_stl::forward<Args>(args)...);
+  }
+
+  /** Launch a prepared raw shape on the default stream. */
+  template<class Scope, class Kernel, class... Args>
+  __host__ cudaError_t launch(
+      Kernel kernel,
+      const cu_launch::PreparedLaunch& prepared,
+      Args&&... args)
+  {
+    return launch_ex<Scope>(
+        kernel, prepared, static_cast<cudaStream_t>(0),
+        cu_stl::forward<Args>(args)...);
   }
 
   /**
@@ -171,5 +231,53 @@ namespace cu_stl
       return cudaErrorInvalidConfiguration;
     return cu_launch::launch_with_plan(
         kernel, plan, stream, cu_stl::forward<Args>(args)...);
+  }
+
+  /** Prepare a neutral plan for repeated prepared launches. */
+  template<class Kernel>
+  __host__ cudaError_t prepare_launch(
+      Kernel kernel,
+      const cu_launch::LaunchPlan& plan,
+      cu_launch::PreparedLaunch& prepared)
+  {
+    return cu_launch::prepare_launch(kernel, plan, prepared);
+  }
+
+  /** Scope-checked preparation of a neutral plan. */
+  template<class Scope, class Kernel>
+  __host__ cudaError_t prepare_launch(
+      Kernel kernel,
+      const cu_launch::LaunchPlan& plan,
+      cu_launch::PreparedLaunch& prepared)
+  {
+    if(!detail::launch_plan_scope_matches(Scope{}, plan))
+      return cudaErrorInvalidConfiguration;
+    return cu_launch::prepare_launch(kernel, plan, prepared);
+  }
+
+  /** Launch using a prepared neutral plan with an explicit stream. */
+  template<class Kernel, class... Args>
+  __host__ cudaError_t launch_with_plan(
+      Kernel kernel,
+      const cu_launch::PreparedLaunch& prepared,
+      cudaStream_t stream,
+      Args&&... args)
+  {
+    return cu_launch::launch_prepared(
+        kernel, prepared, stream, cu_stl::forward<Args>(args)...);
+  }
+
+  /** Scope-checked launch using a prepared neutral plan. */
+  template<class Scope, class Kernel, class... Args>
+  __host__ cudaError_t launch_with_plan(
+      Kernel kernel,
+      const cu_launch::PreparedLaunch& prepared,
+      cudaStream_t stream,
+      Args&&... args)
+  {
+    if(!detail::launch_plan_scope_matches(Scope{}, prepared.plan))
+      return cudaErrorInvalidConfiguration;
+    return cu_launch::launch_prepared(
+        kernel, prepared, stream, cu_stl::forward<Args>(args)...);
   }
 } // namespace cu_stl

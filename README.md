@@ -65,7 +65,7 @@ coverage, concurrency behavior, and packaging are subject to change, including
 incompatible changes. It is not production-ready; use it for evaluation,
 experiments, and prototypes rather than as a stable dependency.
 
-The current version is 0.5.2. See
+The current version is 0.5.3. See
 [Implementation status](docs/design.md#implementation-status) for current
 algorithm coverage and
 [Verification status](docs/design.md#verification-status) for the verification
@@ -204,7 +204,7 @@ complete list, caveats, and run commands. CMake provides the aggregate targets
 ## CMake integration
 
 ```cmake
-find_package(cu_stl 0.5.2 CONFIG REQUIRED)
+find_package(cu_stl 0.5.3 CONFIG REQUIRED)
 
 add_executable(my_app main.cu)
 target_link_libraries(my_app PRIVATE cu_stl::cu_stl)

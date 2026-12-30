@@ -130,6 +130,14 @@ cmake --build build-bench --target custl_benchmark
 ./build-bench/benchmarks/custl_benchmark
 ```
 
+The optional launch-overhead benchmark compares the standard and prepared
+paths for all scope tags:
+
+```sh
+cmake --build build-bench --target custl_launch_benchmark
+./build-bench/benchmarks/custl_launch_benchmark [iterations]
+```
+
 ## CI note
 
 The project's GitHub-hosted runners have no GPU, so device stress and device

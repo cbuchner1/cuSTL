@@ -21,3 +21,9 @@ target_link_libraries(custl_benchmark PRIVATE
   benchmark::benchmark
   Threads::Threads)
 cu_stl_configure(custl_benchmark ${CU_STL_HEAP_PARAMETERS})
+
+add_executable(custl_launch_benchmark launch_benchmark.cu)
+target_link_libraries(custl_launch_benchmark PRIVATE
+  cu_stl::cu_stl
+  Threads::Threads)
+cu_stl_configure(custl_launch_benchmark ${CU_STL_HEAP_PARAMETERS})

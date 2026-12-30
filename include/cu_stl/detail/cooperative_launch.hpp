@@ -109,14 +109,12 @@ namespace cu_stl
       return Size;
     }
 
-    template<class Scope, class Kernel, class... Args>
-    __host__ cudaError_t launch_with_shape(
-        Kernel kernel,
+    template<class Scope>
+    __host__ cudaError_t make_launch_plan_with_shape(
         dim3 grid,
         dim3 block,
-        cudaStream_t stream,
         std::size_t dynamic_shared,
-        Args&&... args)
+        cu_launch::LaunchPlan& out)
     {
       static_assert(is_launch_scope<Scope>::value,
                     "unknown cuSTL launch scope");
@@ -132,8 +130,34 @@ namespace cu_stl
           cu_launch::make_launch_plan_from_shape(request, plan);
       if(error != cudaSuccess)
         return error;
+      out = plan;
+      return cudaSuccess;
+    }
+
+    template<class Scope, class Kernel, class... Args>
+    __host__ cudaError_t launch_with_shape(
+        Kernel kernel,
+        dim3 grid,
+        dim3 block,
+        cudaStream_t stream,
+        std::size_t dynamic_shared,
+        Args&&... args)
+    {
+      cu_launch::LaunchPlan plan;
+      const cudaError_t error = make_launch_plan_with_shape<Scope>(
+          grid, block, dynamic_shared, plan);
+      if(error != cudaSuccess)
+        return error;
       return cu_launch::launch_with_plan(
           kernel, plan, stream, cu_stl::forward<Args>(args)...);
+    }
+
+    template<class Scope>
+    __host__ inline bool launch_shape_matches(
+        const cu_launch::LaunchPlan& plan) noexcept
+    {
+      return plan.scope == launch_scope_kind(Scope{}) &&
+             plan.tileSize == launch_scope_tile_size(Scope{});
     }
 
     template<class Kernel>
