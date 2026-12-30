@@ -52,6 +52,7 @@ else()
   cu_stl_add_test(test_device test_device.cu)
   cu_stl_add_test(test_device_algorithms test_device_algorithms.cu)
   cu_stl_add_test(test_device_link device_link_a.cu device_link_b.cu)
+  cu_stl_add_test(test_launch_plan test_launch_plan.cu)
 endif()
 
 if(CU_STL_BUILD_STRESS_TESTS AND NOT CU_STL_HOST_ONLY)
@@ -81,7 +82,8 @@ else()
     test_new_containers
     test_device
     test_device_algorithms
-    test_device_link)
+    test_device_link
+    test_launch_plan)
   if(CU_STL_BUILD_STRESS_TESTS)
     list(APPEND CU_STL_TEST_TARGETS test_concurrency_stress)
   endif()

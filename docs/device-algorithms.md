@@ -205,8 +205,8 @@ cudaError_t error = cu_stl::launch<cu_stl::execution::grid_scope>(
 - `cooperative_max_blocks(kernel, block, dynamic_shared)` returns the maximum
   cooperative grid size, or zero if cooperative launch is unavailable.
 - `launch<Scope>(kernel, grid, block, args...)` selects ordinary launch for
-  `block_scope`, `coalesced_scope`, and `tile_scope<Size>`, and validated
-  cooperative launch for `grid_scope`.
+  `block_scope`, `coalesced_scope`, `thread_scope`, and `tile_scope<Size>`,
+  and validated cooperative launch for `grid_scope`.
 - `launch_ex<Scope>(kernel, grid, block, stream, dynamic_shared, args...)`
   adds explicit stream and shared-memory arguments.
 - `launch<Scope>(kernel, plan, args...)` accepts any launch-plan-like object
@@ -215,6 +215,16 @@ cudaError_t error = cu_stl::launch<cu_stl::execution::grid_scope>(
   directly without adding a package dependency. If the plan object also has a
   `dynamicSharedBytes` field, that dynamic shared-memory request is forwarded
   to the launch; plans without the field use zero dynamic shared memory.
+- `launch_with_plan(kernel, plan, stream, args...)` consumes a neutral
+  `cu_launch::LaunchPlan`, validates its target device, scope/shape, scratch
+  metadata, opt-in state, carveout, and cooperative-grid occupancy, and applies
+  the required attributes before launching. The
+  `launch_with_plan<Scope>(kernel, plan, stream, args...)` overload also
+  rejects a plan whose recorded scope does not match the host scope tag.
+- `execution::thread_scope` maps to Jacusi's Thread execution scope: one
+  independent work item per thread with ordinary launch semantics. It is
+  distinct from `coalesced_scope`, which remains a cooperative-group execution
+  policy and is not accepted as a neutral Thread-scope alias.
 
 The helper returns `cudaErrorNotSupported` when the device lacks cooperative
 launch and `cudaErrorInvalidConfiguration` when the grid exceeds the

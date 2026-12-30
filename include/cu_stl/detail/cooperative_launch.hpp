@@ -151,6 +151,11 @@ namespace cu_stl
     {
     };
 
+    template<>
+    struct is_launch_scope<execution::thread_scope> : true_type
+    {
+    };
+
     template<class Kernel, class... Args>
     __host__ cudaError_t launch_cooperative_ex(
         Kernel kernel,

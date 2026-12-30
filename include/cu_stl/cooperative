@@ -9,6 +9,9 @@
 
 #include "detail/cooperative_launch.hpp"
 
+#include <cu_launch/launch_plan.hpp>
+#include <cu_launch/launcher.hpp>
+
 #include <cu_stl/execution>
 #include <cu_stl/tuple>
 #include <cu_stl/type_traits>
@@ -102,5 +105,83 @@ namespace cu_stl
     }
     return launch_ex<Scope>(kernel, plan.grid, plan.block, 0, dynamic_shared,
                             cu_stl::forward<Args>(args)...);
+  }
+
+  namespace detail
+  {
+    __host__ inline bool launch_plan_scope_matches(
+        execution::block_scope, const cu_launch::LaunchPlan& plan) noexcept
+    {
+      return plan.scope == cu_launch::ScopeKind::Block;
+    }
+
+    template<unsigned int Size>
+    __host__ inline bool launch_plan_scope_matches(
+        execution::tile_scope<Size>, const cu_launch::LaunchPlan& plan) noexcept
+    {
+      return plan.scope == cu_launch::ScopeKind::Tile &&
+             plan.tileSize == Size;
+    }
+
+    __host__ inline bool launch_plan_scope_matches(
+        execution::thread_scope, const cu_launch::LaunchPlan& plan) noexcept
+    {
+      return plan.scope == cu_launch::ScopeKind::Thread;
+    }
+
+    __host__ inline bool launch_plan_scope_matches(
+        execution::grid_scope, const cu_launch::LaunchPlan& plan) noexcept
+    {
+      return plan.scope == cu_launch::ScopeKind::Grid;
+    }
+  } // namespace detail
+
+  /**
+   * Launch a kernel using a neutral cu_launch plan.
+   *
+   * The plan-aware helper performs validation, opt-in shared-memory setup,
+   * per-launch carveout, and cooperative-grid occupancy checks in the neutral
+   * launcher. coalesced_scope is intentionally not accepted here: it is a
+   * cooperative-group execution policy, not a Jacusi thread-scope alias.
+   */
+  template<class Kernel, class... Args>
+  __host__ cudaError_t launch_with_plan(
+      Kernel kernel,
+      const cu_launch::LaunchPlan& plan,
+      cudaStream_t stream,
+      Args&&... args)
+  {
+    return cu_launch::launch_with_plan(
+        kernel, plan, stream, cu_stl::forward<Args>(args)...);
+  }
+
+  /** Launch a kernel using a neutral cu_launch plan on the default stream. */
+  template<class Kernel, class... Args>
+  __host__ cudaError_t launch_with_plan(
+      Kernel kernel,
+      const cu_launch::LaunchPlan& plan,
+      Args&&... args)
+  {
+    return launch_with_plan(
+        kernel, plan, static_cast<cudaStream_t>(0),
+        cu_stl::forward<Args>(args)...);
+  }
+
+  /**
+   * Scope-checked plan-aware launch.
+   *
+   * Rejects a plan whose recorded scope does not match the host scope tag.
+   */
+  template<class Scope, class Kernel, class... Args>
+  __host__ cudaError_t launch_with_plan(
+      Kernel kernel,
+      const cu_launch::LaunchPlan& plan,
+      cudaStream_t stream,
+      Args&&... args)
+  {
+    if(!detail::launch_plan_scope_matches(Scope{}, plan))
+      return cudaErrorInvalidConfiguration;
+    return cu_launch::launch_with_plan(
+        kernel, plan, stream, cu_stl::forward<Args>(args)...);
   }
 } // namespace cu_stl

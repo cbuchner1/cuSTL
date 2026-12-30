@@ -46,6 +46,8 @@ endif()
 # CUDAManagedHeap installs its packages under the names cu_managed (CUDA) and
 # cu_managed_host (CPU-only). The exact release is part of the correctness/ABI
 # contract because the managed object and synchronization behavior is shared.
+find_package(cu_launch 0.1 CONFIG REQUIRED)
+
 if(CU_STL_HOST_ONLY)
   find_package(cu_managed_host 0.7.4 EXACT CONFIG REQUIRED)
 else()
@@ -77,10 +79,13 @@ endif()
 # <cu_managed/atomic.cuh>) for the default host/device system-scope lock, and
 # <cu_managed/...> for allocation and object lifetime.
 if(CU_STL_HOST_ONLY)
-  target_link_libraries(cu_stl INTERFACE cu_managed_host::host_only)
+  target_link_libraries(cu_stl INTERFACE
+    cu_managed_host::host_only
+    cu_launch::cu_launch)
 else()
   target_link_libraries(cu_stl INTERFACE
     cu_managed::library
+    cu_launch::cu_launch
     CUDA::cudart)
 endif()
 

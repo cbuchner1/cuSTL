@@ -5,6 +5,7 @@
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
+find_dependency(cu_launch 0.1 CONFIG)
 if(@CU_STL_HOST_ONLY@)
   find_dependency(cu_managed_host 0.7.4 EXACT CONFIG)
 else()

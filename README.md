@@ -76,6 +76,7 @@ Requirements:
 - CMake 3.20 or newer
 - C++20 host and device code (CUDA 12.9 is the tested CUDA release)
 - CUDAManagedHeap 0.7.4 installed as the CMake package `cu_managed`
+- cuLaunch 0.1 installed as the CMake package `cu_launch`
 - CUDA compute capability 7.0 or newer (CUDAManagedHeap requires system-scope
   atomics)
 - CUDAManagedHeap's normal toolchain requirements, including relocatable device
@@ -83,18 +84,23 @@ Requirements:
 
 ## Building
 
-Install CUDAManagedHeap 0.7.4 first. From its checkout:
+Install CUDAManagedHeap 0.7.4 and cuLaunch 0.1 first. From their checkouts:
+
+```sh
+cmake -S /path/to/CUDAManagedHeap -B cuda-managed-build \
+  -DCMAKE_INSTALL_PREFIX=/path/to/cu_managed/install
+cmake --build cuda-managed-build --target install
+
+cmake -S /path/to/cuLaunch -B cu-launch-build \
+  -DCMAKE_INSTALL_PREFIX=/path/to/cu_launch/install
+cmake --build cu-launch-build --target install
+```
+
+Then configure cuSTL with both prefixes:
 
 ```sh
 cmake -S . -B build \
-  -DCMAKE_INSTALL_PREFIX=/path/to/cu_managed/install
-cmake --build build --target install
-```
-
-Then configure cuSTL with that prefix:
-
-```sh
-cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/cu_managed/install
+  -DCMAKE_PREFIX_PATH="/path/to/cu_managed/install;/path/to/cu_launch/install"
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
@@ -102,11 +108,11 @@ ctest --test-dir build --output-on-failure
 The repository includes presets for both supported CUDA compilers:
 
 ```sh
-cmake --preset nvcc -DCMAKE_PREFIX_PATH=/path/to/cu_managed/install
+cmake --preset nvcc -DCMAKE_PREFIX_PATH="/path/to/cu_managed/install;/path/to/cu_launch/install"
 cmake --build --preset nvcc
 ctest --preset nvcc --output-on-failure
 
-cmake --preset clang -DCMAKE_PREFIX_PATH=/path/to/cu_managed/install
+cmake --preset clang -DCMAKE_PREFIX_PATH="/path/to/cu_managed/install;/path/to/cu_launch/install"
 cmake --build --preset clang
 ctest --preset clang --output-on-failure
 ```
@@ -116,16 +122,19 @@ CUDA host compiler, so host and device-link symbols share one ABI. The `clang`
 preset uses Clang 20+ as both the C++ and CUDA compiler. C++20 and CUDA 12.9 are
 the tested baseline.
 
-For a CPU-only build without CUDA, use the host-only package and preset:
+For a CPU-only build without CUDA, install the host-only CUDAManagedHeap and
+cuLaunch packages and use the host preset:
 
 ```sh
-cmake --preset host
+cmake --preset host \
+  -DCMAKE_PREFIX_PATH="/path/to/cu_managed_host/install;/path/to/cu_launch_host/install"
 cmake --build --preset host
 ctest --preset host --output-on-failure
 ```
 
 `CU_STL_HOST_ONLY=ON` avoids the CUDA language and CUDAToolkit lookup and links
-`cu_managed_host::host_only`. The host-only test subset covers the host
+`cu_managed_host::host_only` and the host-mode `cu_launch::cu_launch` target.
+The host-only test subset covers the host
 algorithm, header-structure, and host container-type tests; device tests are not
 built in that mode.
 

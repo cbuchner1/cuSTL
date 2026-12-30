@@ -93,5 +93,15 @@ namespace cu_stl
     struct grid_scope
     {
     };
+
+    /**
+     * Host tag for a Jacusi-style Thread-scope launch: one independent work
+     * item per thread, with ordinary (non-cooperative) launch semantics.
+     * This is distinct from coalesced_scope, which describes a cooperative
+     * group execution policy rather than a launch team size.
+     */
+    struct thread_scope
+    {
+    };
   } // namespace execution
 } // namespace cu_stl
