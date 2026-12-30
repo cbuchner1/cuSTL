@@ -96,7 +96,7 @@ cover; the two libraries are complementary rather than supersets.
 | Standard utilities | `optional`, `variant`, `charconv`, `functional`, `tuple`, type traits, iterator utilities, and a small range/view layer | Broader: also `expected`, `bit`, `chrono`, `random`, `complex`, `ratio`, `source_location`, `memory`, and more |
 | Algorithms and ranges | Host and device algorithms with explicit execution policies; includes `sort`, `stable_sort`, and `nth_element`; small view layer | Standard algorithms in newer CCCL, plus parallel GPU algorithms with `cuda::execution::gpu`; current docs still list `sort`, `stable_sort`, `nth_element`, `inplace_merge`, and `stable_partition` as unsupported; views are not implemented |
 | Synchronization | Internal per-container lock only; system-scope atomics by default with a device-scope opt-out | Atomics with block/device/system scopes, barriers, latches, semaphores, fences, pipelines, and asynchronous copy |
-| Memory model | Objects and containers live in CUDAManagedHeap's managed heap; host fallback and host-only builds supported | Standard/CUDA memory spaces; no managed-heap ownership layer |
+| Memory model | Objects and containers live in cuManaged's managed heap; host fallback and host-only builds supported | Standard/CUDA memory spaces; no managed-heap ownership layer |
 | CUDA-specific facilities | Cooperative launch helpers, scope-selected execution policies, group algorithms, and device scratch management | PTX, TMA, memory-access properties, warp/thread-group utilities, and work stealing |
 
 The libraries overlap mainly in standard utility headers such as `optional`,
@@ -109,7 +109,7 @@ view layer.
 libcu++ scope depends on the CUDA/CCCL version. In particular,
 `<cuda/std/algorithm>` is documented as CCCL 3.2/CUDA 13.2 or newer, and
 parallel GPU algorithms as CCCL 3.4/CUDA 13.4 or newer. cuSTL requires
-CUDAManagedHeap 0.7.4. See the
+cuManaged 0.7.5. See the
 [libcu++ documentation](https://nvidia.github.io/cccl/libcudacxx/) for its
 current authoritative scope.
 

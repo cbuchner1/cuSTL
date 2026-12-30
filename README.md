@@ -21,11 +21,11 @@ Library to become available for CUDA. I am done waiting.
 ## Overview
 
 cuSTL is a significant, header-only subset of the C++ STL for objects that live in
-CUDAManagedHeap's managed heap. Its public namespace is `cu_stl`, and its headers
+cuManaged's managed heap. Its public namespace is `cu_stl`, and its headers
 follow the standard library spelling. Containers and their nodes derive from
 `cu_managed::HostFallbackObject`. There is no standard allocator template
 parameter: element and node storage is allocated from the managed heap (through
-CUDAManagedHeap), not through a user-supplied allocator.
+cuManaged), not through a user-supplied allocator.
 
 ## What cuSTL provides
 
@@ -41,7 +41,7 @@ CUDAManagedHeap), not through a user-supplied allocator.
 - Operation-granularity container locking. The lock uses system-scope atomics by
   default; a target can opt out to device-scope atomics for device-only
   contention.
-- CUDAManagedHeap integration for managed object storage, host fallback, and
+- cuManaged integration for managed object storage, host fallback, and
   host-only builds.
 
 See the [feature overview](docs/feature-overview.md) for the full header and type
@@ -75,19 +75,19 @@ Requirements:
 
 - CMake 3.20 or newer
 - C++20 host and device code (CUDA 12.9 is the tested CUDA release)
-- CUDAManagedHeap 0.7.4 installed as the CMake package `cu_managed`
+- cuManaged 0.7.5 installed as the CMake package `cu_managed`
 - cuLaunch 0.1 installed as the CMake package `cu_launch`
-- CUDA compute capability 7.0 or newer (CUDAManagedHeap requires system-scope
+- CUDA compute capability 7.0 or newer (cuManaged requires system-scope
   atomics)
-- CUDAManagedHeap's normal toolchain requirements, including relocatable device
+- cuManaged's normal toolchain requirements, including relocatable device
   code (RDC)
 
 ## Building
 
-Install CUDAManagedHeap 0.7.4 and cuLaunch 0.1 first. From their checkouts:
+Install cuManaged 0.7.5 and cuLaunch 0.1 first. From their checkouts:
 
 ```sh
-cmake -S /path/to/CUDAManagedHeap -B cuda-managed-build \
+cmake -S /path/to/cuManaged -B cuda-managed-build \
   -DCMAKE_INSTALL_PREFIX=/path/to/cu_managed/install
 cmake --build cuda-managed-build --target install
 
@@ -122,7 +122,7 @@ CUDA host compiler, so host and device-link symbols share one ABI. The `clang`
 preset uses Clang 20+ as both the C++ and CUDA compiler. C++20 and CUDA 12.9 are
 the tested baseline.
 
-For a CPU-only build without CUDA, install the host-only CUDAManagedHeap and
+For a CPU-only build without CUDA, install the host-only cuManaged and
 cuLaunch packages and use the host preset:
 
 ```sh
@@ -176,7 +176,7 @@ cu_stl::launch<cu_stl::execution::block_scope>(
 The complete runnable version, including error handling and the follow-up
 increment, is in [examples/device/vector.cu](examples/device/vector.cu). For
 host fallback, managed smart pointers, and allocation rules, see the
-[CUDAManagedHeap integration notes](docs/cudamanagedheap-integration.md).
+[cuManaged integration notes](docs/cumanaged-integration.md).
 
 ## Examples
 
@@ -199,8 +199,8 @@ find_package(cu_stl 0.5.1 CONFIG REQUIRED)
 add_executable(my_app main.cu)
 target_link_libraries(my_app PRIVATE cu_stl::cu_stl)
 
-# Generates the CUDAManagedHeap configuration, enables Object new/delete (RDC),
-# and compiles CUDAManagedHeap's host API for this target. Extra arguments are
+# Generates the cuManaged configuration, enables Object new/delete (RDC),
+# and compiles cuManaged's host API for this target. Extra arguments are
 # forwarded to cu_managed_configure().
 cu_stl_configure(my_app)
 ```
@@ -208,7 +208,7 @@ cu_stl_configure(my_app)
 `cu_stl_configure()` is the convenience wrapper around
 `cu_managed_configure()`, `cu_managed_enable_managed_objects()`, and
 `cu_managed_enable_host_api()`. See the
-[CUDAManagedHeap integration notes](docs/cudamanagedheap-integration.md) for
+[cuManaged integration notes](docs/cumanaged-integration.md) for
 heap layout parameters, device linking, managed ownership helpers, and the
 global device `new`/`delete` replacement.
 
@@ -231,7 +231,7 @@ cuSTL is deliberately not a complete C++ STL implementation. The main gaps are:
 - Some container implementations differ from the standard: treap-based ordered
   containers, a ring-buffer `deque`, no small-string optimization, and a
   non-aggregate `array`.
-- CUDAManagedHeap currently supports one process-global heap and one device per
+- cuManaged currently supports one process-global heap and one device per
   heap.
 
 See [Limitations](docs/limitations.md) for the full list.
@@ -266,9 +266,9 @@ enabled. A scheduled job checks external links.
 - [Numeric algorithms](docs/numeric.md)
 - [Device parallel algorithms](docs/device-algorithms.md)
 - [Standard library interoperability](docs/standard-library-interop.md)
-- [CUDAManagedHeap integration notes](docs/cudamanagedheap-integration.md)
+- [cuManaged integration notes](docs/cumanaged-integration.md)
 - [Testing tiers](docs/testing.md)
-- [CUDAManagedHeap 0.7.4 documentation](https://github.com/cbuchner1/CUDAManagedHeap)
+- [cuManaged 0.7.5 documentation](https://github.com/cbuchner1/cuManaged)
 
 ## Author
 
@@ -286,6 +286,6 @@ Every commit must be signed off; see [CONTRIBUTING.md](CONTRIBUTING.md) for the
 full DCO text and instructions. Contributors retain copyright in their
 contributions, and no separate CLA is required.
 
-Third-party components retain their own licenses: CUDAManagedHeap is
+Third-party components retain their own licenses: cuManaged is
 MIT-licensed with its original ScatterAlloc notices, GoogleTest is
 BSD-3-Clause, and Google Benchmark is Apache-2.0.

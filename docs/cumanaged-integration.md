@@ -1,6 +1,6 @@
-# CUDAManagedHeap integration
+# cuManaged integration
 
-cuSTL requires CUDAManagedHeap 0.7.4 exactly as the CMake package `cu_managed`.
+cuSTL requires cuManaged 0.7.5 exactly as the CMake package `cu_managed`.
 That version provides the helper implementations cuSTL previously carried
 locally:
 
@@ -18,12 +18,12 @@ locally:
 cuSTL containers currently require their element and node types to satisfy
 `is_heap_aligned_v<T>` for the configured heap alignment. Over-aligned
 container element or node types are therefore rejected at compile time;
-over-aligned raw allocations available from CUDAManagedHeap 0.7.4 are not yet
+over-aligned raw allocations available from cuManaged 0.7.5 are not yet
 used by cuSTL containers.
 
 ## System-scope atomics
 
-CUDAManagedHeap 0.7.4's public system-scope atomic facade has two modes:
+cuManaged 0.7.5's public system-scope atomic facade has two modes:
 
 - `system_atomic_ref<T>` (`Local = true`, the default) uses
   `std::atomic_ref` on the host and `cuda::atomic_ref<T, thread_scope_system>`
@@ -33,7 +33,7 @@ CUDAManagedHeap 0.7.4's public system-scope atomic facade has two modes:
 
 cuSTL does not use `system_atomic_ref` directly in its container code. In the
 default configuration its container lock is `cu_managed::system_mutex`, which
-CUDAManagedHeap 0.7.4 implements through `system_atomic_ref<unsigned int, true>`.
+cuManaged 0.7.5 implements through `system_atomic_ref<unsigned int, true>`.
 That is the correct layer for a lock shared between host and device. The
 `std::atomic<bool>` used by one host test to coordinate host threads
 intentionally remains a host-only test primitive.
@@ -42,7 +42,7 @@ The optional device-scope container lock in
 `include/cu_stl/detail/synchronization.hpp` uses
 `cuda::atomic_ref<unsigned int, cuda::thread_scope_device>` directly, because
 the upstream facade is system-scope only. It is a per-target opt-out from
-system-scope locking, not a replacement for CUDAManagedHeap's allocator and
+system-scope locking, not a replacement for cuManaged's allocator and
 managed-object atomics.
 
 If cuSTL later adds lock-free or shared metadata that must be visible across
@@ -76,14 +76,14 @@ Remaining upstream suggestions, none required for this cuSTL milestone:
 A transparent host-heap initialization mode for machines without a CUDA device
 remains a separate future idea.
 
-CUDAManagedHeap continues to supply the `Object` allocation path, host API, RDC
+cuManaged continues to supply the `Object` allocation path, host API, RDC
 helpers, and heap lifetime rules used by cuSTL. cuSTL links
 `cu_managed::library` for the library-facing headers; targets configured with
 `cu_stl_configure()` also receive `cu_managed::runtime` for the application host
 API. The one-global-heap and single-device constraints still apply.
 
 For a CPU-only build, set `CU_STL_HOST_ONLY=ON`. cuSTL then links
-`cu_managed_host::host_only` from the same CUDAManagedHeap release and builds
+`cu_managed_host::host_only` from the same cuManaged release and builds
 the host test subset with `CU_STL_HOST_ONLY` in effect; no CUDA Toolkit or
 managed heap is required. The host fallback still needs the normal lifetime
 rules for `Object` nodes and arrays.
@@ -94,13 +94,13 @@ rules for `Object` nodes and arrays.
 `cu_stl_configure()` is the convenience wrapper around
 `cu_managed_configure()`, `cu_managed_enable_managed_objects()`, and
 `cu_managed_enable_host_api()`. cuSTL itself only needs the managed-object mode.
-If the rest of the application also expects CUDAManagedHeap's global device
+If the rest of the application also expects cuManaged's global device
 `new`/`delete` replacement, additionally call
 `cu_managed_enable_global_heap(my_app)`; that is independent of cuSTL.
 
 ## Device linking
 
-`cu_stl_configure()` calls CUDAManagedHeap's managed-object helper, which sets
+`cu_stl_configure()` calls cuManaged's managed-object helper, which sets
 `CUDA_SEPARABLE_COMPILATION ON` and applies the compiler-specific flags needed
 for device-side `Object` allocation. Final targets that contain CUDA sources are
 device-linked by CMake. cuSTL is header-only, so the final link belongs to the
@@ -138,7 +138,7 @@ itself be configured; configure each consumer target through
 `cu_managed_configure()`, which generates that target's
 `cu_managed::heap_config`.
 
-If the final device link also contains another library that uses CUDAManagedHeap
+If the final device link also contains another library that uses cuManaged
 with non-default parameters, pass those same parameters to
 `cu_stl_configure()`. For example, if another project uses this configuration:
 
@@ -157,12 +157,12 @@ cu_stl_configure(my_app
 
 Every target that compiles managed headers or contributes device code to the
 final link must see the same generated `cu_managed::heap_config`. A mismatch is
-normally rejected at link time by CUDAManagedHeap's configuration anchor; across
+normally rejected at link time by cuManaged's configuration anchor; across
 a shared-library boundary the runtime signature check in `initHeap()` is the
 remaining guard. Two libraries with incompatible heap configurations cannot be
 combined into one final device link; one must be reconfigured.
 
-`cu_stl_configure(my_app)` with no arguments selects CUDAManagedHeap's defaults.
+`cu_stl_configure(my_app)` with no arguments selects cuManaged's defaults.
 Do not use the no-argument form alongside a non-default library configuration.
 
 `find_package(cu_stl)` does not accept heap parameters, and cuSTL's interface

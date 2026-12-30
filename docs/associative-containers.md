@@ -178,5 +178,5 @@ access.
 ## See also
 
 - [Design notes](design.md) for the treap and hash-table implementations.
-- [CUDAManagedHeap integration notes](cudamanagedheap-integration.md) for the
+- [cuManaged integration notes](cumanaged-integration.md) for the
   device-callable requirements inherited from the managed-object model.

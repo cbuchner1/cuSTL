@@ -4,7 +4,7 @@
 
 # Helpers for consumers of cuSTL.
 #
-# cu_stl_configure(target ...) sets up the part of CUDAManagedHeap that cuSTL
+# cu_stl_configure(target ...) sets up the part of cuManaged that cuSTL
 # depends on:
 #   - cu_managed_configure()       generates this target's heap configuration
 #   - cu_managed_enable_managed_objects()  enables RDC for Object new/delete

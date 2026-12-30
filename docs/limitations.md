@@ -8,11 +8,11 @@ deliberate or reflect the current implementation.
 - Containers and their node types require `alignof(T) <=
   cu_managed::heap_config::dataAlignment` (16 bytes by default). Over-aligned
   element or node types are rejected at compile time by static assertions.
-  CUDAManagedHeap 0.7.4 can over-align raw allocations, but cuSTL containers do
+  cuManaged 0.7.5 can over-align raw allocations, but cuSTL containers do
   not use that path yet. Raise the configured heap alignment if a container
   needs a larger alignment.
 - No exceptions in device code: allocation failure traps. Host allocation
-  failures throw `std::bad_alloc` through CUDAManagedHeap.
+  failures throw `std::bad_alloc` through cuManaged.
 - References, pointers, `data()`, and iterators are not individually
   synchronized. Do not hold them across a mutation by another thread.
 - Public operations are serialized; there is no parallel/readers-writer mode
@@ -86,5 +86,5 @@ deliberate or reflect the current implementation.
   lock because a push or pop is a multi-step heap operation.
 - There are no virtual functions. CUDA host and device vtables are not
   interchangeable.
-- CUDAManagedHeap currently supports one process-global heap and one device per
+- cuManaged currently supports one process-global heap and one device per
   heap; cuSTL inherits that constraint.

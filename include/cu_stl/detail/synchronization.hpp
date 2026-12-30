@@ -4,7 +4,7 @@
 
 #pragma once
 
-// Per-container lock selection. The default uses CUDAManagedHeap's
+// Per-container lock selection. The default uses cuManaged's
 // system-scope lock, which is coherent across host threads, CUDA threads, and
 // devices. Defining CU_STL_DEVICE_SCOPE_LOCKS to 1 selects a cuSTL-local
 // device-scope lock instead. That is an opt-out from system-scope atomics for

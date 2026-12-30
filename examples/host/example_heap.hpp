@@ -9,7 +9,7 @@
 #include <cstddef>
 
 // Small host-side helper for examples: use the managed heap when a device is
-// available, otherwise let cuSTL run on CUDAManagedHeap's malloc fallback.
+// available, otherwise let cuSTL run on cuManaged's malloc fallback.
 class ExampleHeap
 {
 public:

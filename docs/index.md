@@ -1,7 +1,7 @@
 # cuSTL
 
 cuSTL is a significant, header-only subset of the C++ STL for objects that live in
-CUDAManagedHeap's managed heap. It provides host/device containers, host and
+cuManaged's managed heap. It provides host/device containers, host and
 device algorithm and numeric subsets, and explicit cooperative device
 algorithms.
 
@@ -24,7 +24,7 @@ numeric
 modern-utilities
 device-algorithms
 standard-library-interop
-cudamanagedheap-integration
+cumanaged-integration
 limitations
 testing
 api/index

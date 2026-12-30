@@ -4,7 +4,7 @@ Examples are grouped by execution category:
 
 - [`host/`](host) contains programs that execute entirely on the host. They
   initialize the managed heap when a CUDA device is available and otherwise use
-  CUDAManagedHeap's host `malloc` fallback.
+  cuManaged's host `malloc` fallback.
 - [`device/`](device) contains programs that use a device-visible container and
   launch at least one CUDA kernel.
 

@@ -6,7 +6,7 @@ The [standard library interoperability](standard-library-interop.md) page
 records which standard facilities are device-usable on both supported
 toolchains and which implementations cuSTL must provide itself.
 
-cuSTL is an STL-shaped library for objects that live in CUDAManagedHeap's
+cuSTL is an STL-shaped library for objects that live in cuManaged's
 managed heap. It implements `vector`, `vector<bool>`, `list`, `forward_list`,
 `deque`, `map`, `multimap`, `set`, `multiset`, the four `unordered` containers,
 `array`, `bitset`, `basic_string`/`string`, `string_view`, the adaptors
@@ -82,7 +82,7 @@ cuSTL exposes facilities that are implemented for device use. See
   rewrites a path of elements. Fine-grained parallel mutation would require a
   different concurrency algorithm and usually different semantics.
 - General custom allocators. Storage must be usable from both host and device;
-  a normal `std::allocator` is host-only and CUDAManagedHeap's own
+  a normal `std::allocator` is host-only and cuManaged's own
   `cu_managed::stl_allocator` is also host-only. cuSTL therefore fixes the
   managed heap as its allocation policy.
 - C++ exceptions on the device. Device allocation failure traps; host
@@ -91,7 +91,7 @@ cuSTL exposes facilities that are implemented for device use. See
   virtual functions; CUDA host and device vtables are separate objects.
 - A portable, standard C++ concurrency guarantee for the lock itself. The
   default lock depends on CUDA system-scope atomics and concurrent
-  managed-memory access. CUDAManagedHeap already makes that requirement for its
+  managed-memory access. cuManaged already makes that requirement for its
   own heap metadata.
 
 **Practical recommendation**
@@ -117,7 +117,7 @@ and does not lock.
 
 The mutex word lives in the container object, which is usually in managed
 memory. By default `cu_stl::detail::mutex` aliases `cu_managed::system_mutex`
-from CUDAManagedHeap 0.7.4. That mutex uses `std::atomic_ref` on the host and
+from cuManaged 0.7.5. That mutex uses `std::atomic_ref` on the host and
 `cuda::atomic_ref` with `cuda::thread_scope_system` on the device. Host
 contenders call `std::this_thread::yield()`; device contenders use a short
 `__nanosleep` backoff on SM 7x and newer.
@@ -243,7 +243,7 @@ pinned-stack example exercises the device-scope opt-out.
   initialized before any container storage, node, or raw buffer is constructed.
   Host-only use may instead run without an active heap through the explicit
   host fallback described below; that mode is not device-capable.
-- cuSTL uses CUDAManagedHeap 0.7.4's lifetime helpers (`construct_at`, `destroy_at`,
+- cuSTL uses cuManaged 0.7.5's lifetime helpers (`construct_at`, `destroy_at`,
   `destroy_range`, `relocate_construct`) and RAII storage
   (`managed_raw_array<T, allocation_fallback::host_malloc>`, which delegates to
   the new `managed_raw_allocation`) directly from `<cu_managed/memory>`. The
@@ -255,25 +255,25 @@ pinned-stack example exercises the device-scope opt-out.
   device-visible when the target opts into device-scope locks; see the
   pinned-stack example.
 - The heap must outlive every container and iterator that references it.
-  CUDAManagedHeap's one-global-heap and single-device constraints apply.
+  cuManaged's one-global-heap and single-device constraints apply.
 - Owning containers and nodes are deleted on whichever side owns the lifetime.
-  CUDAManagedHeap supports cross-deletion for `Object`s. Element/bucket buffers
+  cuManaged supports cross-deletion for `Object`s. Element/bucket buffers
   are released by `managed_raw_array` through the recorded allocation source;
   a host-malloc-backed buffer must be released on the host, matching upstream
   semantics.
 - The container object itself has no virtual destructor; delete through the
   concrete type, not through `cu_managed::HostFallbackObject*` or a base container type.
 - Element buffers, vector<bool> words, string storage, and unordered bucket
-  arrays are owned by CUDAManagedHeap's `managed_raw_array`; list/tree/hash nodes
+  arrays are owned by cuManaged's `managed_raw_array`; list/tree/hash nodes
   are `Object` allocations. cuSTL does not use `std::unique_ptr` or
   `std::shared_ptr` for these internal buffers. Callers that want ownership
-  helpers should use CUDAManagedHeap's managed smart pointers, such as
+  helpers should use cuManaged's managed smart pointers, such as
   `make_host_unique`.
 
 
 ### Host fallback
 
-Host fallback is not a separate cuSTL build mode. It is CUDAManagedHeap's
+Host fallback is not a separate cuSTL build mode. It is cuManaged's
 explicit policy for host allocations when the global managed heap is not
 active.
 
@@ -287,13 +287,13 @@ active.
   managed heap; there is no device fallback.
 - Node containers (`list`, `forward_list`, ordered-tree nodes, and unordered
   hash nodes) allocate their nodes through `Object::operator new`. The host path
-  of that operator uses CUDAManagedHeap's host fallback allocation path, so a
+  of that operator uses cuManaged's host fallback allocation path, so a
   node created without an active heap is an ordinary host allocation. The device
   path always uses the managed heap.
 - The fallback allocation is ordinary host memory and cannot be accessed by a
   kernel. Device tests skip when the heap could not be initialized; they do not
   silently use fallback storage.
-- `Object::operator delete` and CUDAManagedHeap's host fallback deallocation
+- `Object::operator delete` and cuManaged's host fallback deallocation
   path infer the allocation source from the current heap state. Keep the heap
   state stable while fallback-allocated `Object` nodes are alive, and create or
   destroy the heap only when no such nodes remain. The provenance-aware
@@ -308,7 +308,7 @@ active.
 
 Host allocation and host element construction throw through the normal C++
 paths and use cleanup guards. Device allocation/construction cannot throw;
-failure traps through CUDAManagedHeap. The implementation avoids
+failure traps through cuManaged. The implementation avoids
 `try`/`catch` in device paths, so a device failure is fatal to the kernel rather
 than recoverable. Host methods that validate indices/iterators throw
 `std::out_of_range`; the corresponding device methods trap.
@@ -406,7 +406,7 @@ runs the new containers locally on the device and exercises concurrent CUDA
 writes to a deque, priority queue, and string. Device tests skip themselves when
 the test environment could not initialize the managed heap.
 
-The host suites pass in both managed-heap mode and CUDAManagedHeap's malloc
+The host suites pass in both managed-heap mode and cuManaged's malloc
 fallback mode. The concurrency suite exercises every owning container and
 adaptor on host and device, and includes host/device concurrent access to
 `unordered_map`. Host-fallback runs were also checked under Valgrind with no
@@ -430,4 +430,4 @@ ctest --preset clang --output-on-failure
 
 The cross-domain lock is the least conventional part of the design, so keep
 the host/device concurrency test in any future GPU validation. See
-[CUDAManagedHeap integration notes](cudamanagedheap-integration.md).
+[cuManaged integration notes](cumanaged-integration.md).

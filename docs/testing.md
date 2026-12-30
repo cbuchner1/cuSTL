@@ -16,7 +16,7 @@ ctest --preset nvcc --output-on-failure
 
 The tests build device code on every build. At runtime, a test uses the managed
 heap if a CUDA device with managed memory is available and otherwise exercises
-the host container logic on CUDAManagedHeap's explicit host fallback. Device
+the host container logic on cuManaged's explicit host fallback. Device
 tests skip cleanly when no GPU is present. The default suite contains 168
 GoogleTest cases across 16 test binaries. The host-only preset builds the host
 algorithm, header-structure, and host container-type tests; device tests are not

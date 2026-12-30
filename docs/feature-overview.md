@@ -1,7 +1,7 @@
 # Feature overview
 
 cuSTL is a significant, header-only subset of the C++ STL for objects that live
-in CUDAManagedHeap's managed heap. Its public namespace is `cu_stl`, and its
+in cuManaged's managed heap. Its public namespace is `cu_stl`, and its
 headers follow the standard library spelling. The repository README provides
 the quick start and scope summary; this page is the detailed feature inventory.
 
@@ -35,7 +35,7 @@ the quick start and scope summary; this page is the detailed feature inventory.
 
 Containers and their nodes derive from `cu_managed::HostFallbackObject`. There is
 no standard allocator template parameter: element and node storage is allocated
-from the managed heap (through CUDAManagedHeap), not through a user-supplied
+from the managed heap (through cuManaged), not through a user-supplied
 allocator.
 
 ## Currently provided
