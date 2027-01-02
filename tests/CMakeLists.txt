@@ -3,6 +3,7 @@
 # Copyright (C) 2026 Christian Buchner
 
 find_package(Threads REQUIRED)
+find_package(Python3 COMPONENTS Interpreter QUIET)
 
 include(FetchContent)
 FetchContent_Declare(
@@ -16,14 +17,19 @@ set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
 function(cu_stl_add_test target)
-  add_executable(${target} ${ARGN} test_main.cpp)
+  cmake_parse_arguments(CU_STL_TEST "DEVICE_SCOPE" "" "" ${ARGN})
+  add_executable(${target} ${CU_STL_TEST_UNPARSED_ARGUMENTS} test_main.cpp)
   target_link_libraries(${target} PRIVATE
     cu_stl::cu_stl
     GTest::gtest
     Threads::Threads)
   # The suite validates the default host/device concurrency contract, so its
   # targets stay on system-scope locks independently of the project-wide option.
-  cu_stl_set_device_scope_locks(${target} OFF)
+  if(CU_STL_TEST_DEVICE_SCOPE)
+    cu_stl_set_device_scope_locks(${target} ON)
+  else()
+    cu_stl_set_device_scope_locks(${target} OFF)
+  endif()
   cu_stl_configure(${target} ${CU_STL_HEAP_PARAMETERS})
   add_test(NAME ${target} COMMAND ${target})
   set_tests_properties(${target} PROPERTIES
@@ -47,6 +53,12 @@ else()
   cu_stl_add_test(test_algorithm test_algorithm.cpp)
   cu_stl_add_test(test_headers test_headers.cpp)
   cu_stl_add_test(test_concurrency test_concurrency.cu)
+  cu_stl_add_test(test_warp_serialization test_warp_serialization.cu)
+  cu_stl_add_test(test_warp_serialization_device_scope DEVICE_SCOPE
+    test_warp_serialization.cu)
+  cu_stl_add_test(test_pascal_locking test_pascal_locking.cu)
+  cu_stl_add_test(test_pascal_locking_device_scope DEVICE_SCOPE
+    test_pascal_locking.cu)
   cu_stl_add_test(test_host_types test_host_types.cpp)
   cu_stl_add_test(test_new_containers test_new_containers.cu)
   cu_stl_add_test(test_device test_device.cu)
@@ -57,7 +69,33 @@ endif()
 
 if(CU_STL_BUILD_STRESS_TESTS AND NOT CU_STL_HOST_ONLY)
   cu_stl_add_test(test_concurrency_stress test_concurrency_stress.cu)
-  set_tests_properties(test_concurrency_stress PROPERTIES LABELS "stress")
+  set_tests_properties(test_concurrency_stress PROPERTIES
+    LABELS "stress"
+    TIMEOUT 900)
+endif()
+
+# Deadlocks are a primary failure mode for the Pascal concurrency coverage.
+# Use a process timeout so a regression fails the run instead of hanging it.
+if(NOT CU_STL_HOST_ONLY)
+  set_tests_properties(
+    test_concurrency
+    test_warp_serialization
+    test_warp_serialization_device_scope
+    test_pascal_locking
+    test_pascal_locking_device_scope
+    PROPERTIES TIMEOUT 300)
+endif()
+
+if(Python3_Interpreter_FOUND)
+  add_test(NAME test_lock_site_source_check
+    COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/check_lock_sites.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../include")
+  set_tests_properties(test_lock_site_source_check PROPERTIES
+    LABELS "unit"
+    TIMEOUT 60)
+else()
+  message(STATUS "Python3 not found; lock-site source check unavailable")
 endif()
 
 if(CU_STL_HOST_ONLY)
@@ -78,6 +116,10 @@ else()
     test_algorithm
     test_headers
     test_concurrency
+    test_warp_serialization
+    test_warp_serialization_device_scope
+    test_pascal_locking
+    test_pascal_locking_device_scope
     test_host_types
     test_new_containers
     test_device

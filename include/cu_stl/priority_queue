@@ -32,15 +32,17 @@ namespace cu_stl
 
     __host__ __device__ static state_type copy_state(const priority_queue& other)
     {
-      detail::lock_guard guard(other.mutex_);
-      return state_type{other.container_, other.compare_};
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((state_type), detail::lock_guard guard(other.mutex_), {
+        return state_type{other.container_, other.compare_};
+      });
     }
 
     __host__ __device__ static state_type move_state(priority_queue& other)
     {
-      detail::lock_guard guard(other.mutex_);
-      return state_type{detail::move(other.container_),
-                        detail::move(other.compare_)};
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((state_type), detail::lock_guard guard(other.mutex_), {
+        return state_type{detail::move(other.container_),
+                          detail::move(other.compare_)};
+      });
     }
 
     __host__ __device__ explicit priority_queue(state_type&& state)
@@ -105,9 +107,11 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_lock guard(mutex_, other.mutex_);
-        container_ = other.container_;
-        compare_ = other.compare_;
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+            detail::dual_lock guard(mutex_, other.mutex_)) {
+          container_ = other.container_;
+          compare_ = other.compare_;
+        }
       }
       return *this;
     }
@@ -119,9 +123,11 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_lock guard(mutex_, other.mutex_);
-        container_ = detail::move(other.container_);
-        compare_ = detail::move(other.compare_);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+            detail::dual_lock guard(mutex_, other.mutex_)) {
+          container_ = detail::move(other.container_);
+          compare_ = detail::move(other.compare_);
+        }
       }
       return *this;
     }
@@ -132,64 +138,73 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_lock guard(mutex_, other.mutex_);
-        container_.swap(other.container_);
-        detail::swap(compare_, other.compare_);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+            detail::dual_lock guard(mutex_, other.mutex_)) {
+          container_.swap(other.container_);
+          detail::swap(compare_, other.compare_);
+        }
       }
     }
 
     __host__ __device__ bool empty() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return container_.empty();
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bool), detail::lock_guard guard(mutex_), {
+        return container_.empty();
+      });
     }
 
     __host__ __device__ size_type size() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return container_.size();
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((size_type), detail::lock_guard guard(mutex_), {
+        return container_.size();
+      });
     }
 
     __host__ __device__ const_reference top() const
     {
-      detail::lock_guard guard(mutex_);
-      return container_.front();
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_reference), detail::lock_guard guard(mutex_), {
+        return container_.front();
+      });
     }
 
     __host__ __device__ void push(const value_type& value)
     {
-      detail::lock_guard guard(mutex_);
-      container_.push_back(value);
-      sift_up_unlocked(container_.size() - 1);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        container_.push_back(value);
+        sift_up_unlocked(container_.size() - 1);
+      }
     }
 
     __host__ __device__ void push(value_type&& value)
     {
-      detail::lock_guard guard(mutex_);
-      container_.push_back(detail::move(value));
-      sift_up_unlocked(container_.size() - 1);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        container_.push_back(detail::move(value));
+        sift_up_unlocked(container_.size() - 1);
+      }
     }
 
     template<class... Args>
     __host__ __device__ void emplace(Args&&... args)
     {
-      detail::lock_guard guard(mutex_);
-      container_.emplace_back(detail::forward<Args>(args)...);
-      sift_up_unlocked(container_.size() - 1);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        container_.emplace_back(detail::forward<Args>(args)...);
+        sift_up_unlocked(container_.size() - 1);
+      }
     }
 
     __host__ __device__ void pop()
     {
-      detail::lock_guard guard(mutex_);
-      if(container_.size() > 1)
-      {
-        detail::swap(container_.front(), container_.back());
-        container_.pop_back();
-        sift_down_unlocked(0);
-      }
-      else
-      {
-        container_.pop_back();
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        if(container_.size() > 1)
+        {
+          detail::swap(container_.front(), container_.back());
+          container_.pop_back();
+          sift_down_unlocked(0);
+        }
+        else
+        {
+          container_.pop_back();
+        }
       }
     }
 

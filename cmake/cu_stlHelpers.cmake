@@ -59,7 +59,10 @@ function(cu_stl_configure target)
     target_compile_definitions(${target} PRIVATE
         CU_STL_DEVICE_SCOPE_LOCKS=${_custl_device_scope_value})
 
-    if(TARGET cu_managed_host::host_only)
+    # Select by the mode cuSTL was built in, not by target existence:
+    # a source build of cuManaged exposes cu_managed_host::host_only and
+    # cu_managed::library together.
+    if(CU_STL_HOST_ONLY)
         target_link_libraries(${target} PRIVATE cu_managed_host::host_only)
         return()
     endif()

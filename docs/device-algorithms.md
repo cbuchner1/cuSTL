@@ -51,6 +51,24 @@ are no other group participants. It remains an explicit cooperative-group
 policy; it does not silently become `device_single_thread` or change the
 memory scope.
 
+## Compute capability
+
+The device algorithms are validated on compute capability 6.1 (Quadro P4000)
+with nvcc and Clang 20.1.8, 22.1.8, and 23.1.7 for `device_single_thread`,
+block, coalesced, thread-block tile sizes 1, 2, 4, 8, 16, and 32, and
+cooperative grid scopes. `thread_block`, `thread_block_tile<Size>`, `grid_group`,
+and cooperative launch are available from sm_60. sm_60 shares the same
+pre-Volta code path but has not been runtime-validated.
+
+The CUDA coalesced-group API is documented for compute capability 7.0 and newer
+because it relies on independent thread scheduling. cuSTL's algorithms construct
+coalesced groups only at warp-uniform points, so the pre-Volta active mask
+matches the intended group and the validated scopes work on sm_61. The pre-Volta
+guarantee does not cover user-created coalesced groups formed under divergent
+branches, or the match-based partitioning APIs (`match_any`, `match_all`,
+`labeled_partition`, `binary_partition`), which are unavailable below sm_70.
+`multi_grid_group` is not supported.
+
 ## Algorithm set
 
 The device overloads currently cover element-wise operations:

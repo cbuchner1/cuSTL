@@ -105,17 +105,19 @@ namespace cu_stl
     __host__ __device__ bitset(const bitset& other)
         : cu_managed::HostFallbackObject(), mutex_()
     {
-      detail::lock_guard guard(other.mutex_);
-      for(size_type index = 0; index < words(); ++index)
-        words_[index] = other.words_[index];
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(other.mutex_)) {
+        for(size_type index = 0; index < words(); ++index)
+          words_[index] = other.words_[index];
+      }
     }
 
     __host__ __device__ bitset(bitset&& other)
         : cu_managed::HostFallbackObject(), mutex_()
     {
-      detail::lock_guard guard(other.mutex_);
-      for(size_type index = 0; index < words(); ++index)
-        words_[index] = other.words_[index];
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(other.mutex_)) {
+        for(size_type index = 0; index < words(); ++index)
+          words_[index] = other.words_[index];
+      }
     }
 
     __host__ __device__ ~bitset() {}
@@ -124,9 +126,11 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_lock guard(mutex_, other.mutex_);
-        for(size_type index = 0; index < words(); ++index)
-          words_[index] = other.words_[index];
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+            detail::dual_lock guard(mutex_, other.mutex_)) {
+          for(size_type index = 0; index < words(); ++index)
+            words_[index] = other.words_[index];
+        }
       }
       return *this;
     }
@@ -140,105 +144,120 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_lock guard(mutex_, other.mutex_);
-        for(size_type index = 0; index < words(); ++index)
-          detail::swap(words_[index], other.words_[index]);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+            detail::dual_lock guard(mutex_, other.mutex_)) {
+          for(size_type index = 0; index < words(); ++index)
+            detail::swap(words_[index], other.words_[index]);
+        }
       }
     }
 
     __host__ __device__ bool operator[](size_type position) const
     {
-      detail::lock_guard guard(mutex_);
-      validate(position);
-      return bit_unlocked(position);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bool), detail::lock_guard guard(mutex_), {
+        validate(position);
+        return bit_unlocked(position);
+      });
     }
 
     __host__ __device__ reference operator[](size_type position)
     {
-      detail::lock_guard guard(mutex_);
-      validate(position);
-      return reference(this, position);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((reference), detail::lock_guard guard(mutex_), {
+        validate(position);
+        return reference(this, position);
+      });
     }
 
     __host__ __device__ bool test(size_type position) const
     {
-      detail::lock_guard guard(mutex_);
-      validate(position);
-      return bit_unlocked(position);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bool), detail::lock_guard guard(mutex_), {
+        validate(position);
+        return bit_unlocked(position);
+      });
     }
 
     __host__ __device__ bitset& set(size_type position, bool value = true)
     {
-      detail::lock_guard guard(mutex_);
-      validate(position);
-      set_bit_unlocked(position, value);
-      return *this;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bitset&), detail::lock_guard guard(mutex_), {
+        validate(position);
+        set_bit_unlocked(position, value);
+        return *this;
+      });
     }
 
     __host__ __device__ bitset& set() noexcept
     {
-      detail::lock_guard guard(mutex_);
-      for(size_type index = 0; index < words(); ++index)
-        words_[index] = ~std::uint64_t(0);
-      words_[words() - 1] &= final_mask();
-      return *this;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bitset&), detail::lock_guard guard(mutex_), {
+        for(size_type index = 0; index < words(); ++index)
+          words_[index] = ~std::uint64_t(0);
+        words_[words() - 1] &= final_mask();
+        return *this;
+      });
     }
 
     __host__ __device__ bitset& reset(size_type position)
     {
-      detail::lock_guard guard(mutex_);
-      validate(position);
-      set_bit_unlocked(position, false);
-      return *this;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bitset&), detail::lock_guard guard(mutex_), {
+        validate(position);
+        set_bit_unlocked(position, false);
+        return *this;
+      });
     }
 
     __host__ __device__ bitset& reset() noexcept
     {
-      detail::lock_guard guard(mutex_);
-      for(size_type index = 0; index < words(); ++index)
-        words_[index] = 0;
-      return *this;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bitset&), detail::lock_guard guard(mutex_), {
+        for(size_type index = 0; index < words(); ++index)
+          words_[index] = 0;
+        return *this;
+      });
     }
 
     __host__ __device__ bitset& flip(size_type position)
     {
-      detail::lock_guard guard(mutex_);
-      validate(position);
-      set_bit_unlocked(position, !bit_unlocked(position));
-      return *this;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bitset&), detail::lock_guard guard(mutex_), {
+        validate(position);
+        set_bit_unlocked(position, !bit_unlocked(position));
+        return *this;
+      });
     }
 
     __host__ __device__ bitset& flip() noexcept
     {
-      detail::lock_guard guard(mutex_);
-      for(size_type index = 0; index < words(); ++index)
-        words_[index] = ~words_[index];
-      words_[words() - 1] &= final_mask();
-      return *this;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bitset&), detail::lock_guard guard(mutex_), {
+        for(size_type index = 0; index < words(); ++index)
+          words_[index] = ~words_[index];
+        words_[words() - 1] &= final_mask();
+        return *this;
+      });
     }
 
     __host__ __device__ size_type count() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return count_unlocked();
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((size_type), detail::lock_guard guard(mutex_), {
+        return count_unlocked();
+      });
     }
 
     __host__ __device__ bool any() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return any_unlocked();
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bool), detail::lock_guard guard(mutex_), {
+        return any_unlocked();
+      });
     }
 
     __host__ __device__ bool none() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return !any_unlocked();
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bool), detail::lock_guard guard(mutex_), {
+        return !any_unlocked();
+      });
     }
 
     __host__ __device__ bool all() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return count_unlocked() == N;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bool), detail::lock_guard guard(mutex_), {
+        return count_unlocked() == N;
+      });
     }
 
     __host__ __device__ constexpr size_type size() const noexcept
@@ -248,58 +267,66 @@ namespace cu_stl
 
     __host__ __device__ bitset& operator&=(const bitset& other)
     {
-      detail::dual_lock guard(mutex_, other.mutex_);
-      for(size_type index = 0; index < words(); ++index)
-        words_[index] &= other.words_[index];
-      return *this;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bitset&),
+          detail::dual_lock guard(mutex_, other.mutex_), {
+        for(size_type index = 0; index < words(); ++index)
+          words_[index] &= other.words_[index];
+        return *this;
+      });
     }
 
     __host__ __device__ bitset& operator|=(const bitset& other)
     {
-      detail::dual_lock guard(mutex_, other.mutex_);
-      for(size_type index = 0; index < words(); ++index)
-        words_[index] |= other.words_[index];
-      return *this;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bitset&),
+          detail::dual_lock guard(mutex_, other.mutex_), {
+        for(size_type index = 0; index < words(); ++index)
+          words_[index] |= other.words_[index];
+        return *this;
+      });
     }
 
     __host__ __device__ bitset& operator^=(const bitset& other)
     {
-      detail::dual_lock guard(mutex_, other.mutex_);
-      for(size_type index = 0; index < words(); ++index)
-        words_[index] ^= other.words_[index];
-      return *this;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bitset&),
+          detail::dual_lock guard(mutex_, other.mutex_), {
+        for(size_type index = 0; index < words(); ++index)
+          words_[index] ^= other.words_[index];
+        return *this;
+      });
     }
 
     __host__ __device__ bitset& operator<<=(size_type position)
     {
-      detail::lock_guard guard(mutex_);
-      if(position >= N)
-      {
-        for(size_type index = 0; index < words(); ++index)
-          words_[index] = 0;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bitset&), detail::lock_guard guard(mutex_), {
+        if(position >= N)
+        {
+          for(size_type index = 0; index < words(); ++index)
+            words_[index] = 0;
+          return *this;
+        }
+        for(size_type index = N; index-- > position;)
+          set_bit_unlocked(index, bit_unlocked(index - position));
+        for(size_type index = 0; index < position; ++index)
+          set_bit_unlocked(index, false);
         return *this;
-      }
-      for(size_type index = N; index-- > position;)
-        set_bit_unlocked(index, bit_unlocked(index - position));
-      for(size_type index = 0; index < position; ++index)
-        set_bit_unlocked(index, false);
-      return *this;
+      });
     }
 
     __host__ __device__ bitset& operator>>=(size_type position)
     {
-      detail::lock_guard guard(mutex_);
-      if(position >= N)
-      {
-        for(size_type index = 0; index < words(); ++index)
-          words_[index] = 0;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bitset&), detail::lock_guard guard(mutex_), {
+        if(position >= N)
+        {
+          for(size_type index = 0; index < words(); ++index)
+            words_[index] = 0;
+          return *this;
+        }
+        for(size_type index = 0; index < N - position; ++index)
+          set_bit_unlocked(index, bit_unlocked(index + position));
+        for(size_type index = N - position; index < N; ++index)
+          set_bit_unlocked(index, false);
         return *this;
-      }
-      for(size_type index = 0; index < N - position; ++index)
-        set_bit_unlocked(index, bit_unlocked(index + position));
-      for(size_type index = N - position; index < N; ++index)
-        set_bit_unlocked(index, false);
-      return *this;
+      });
     }
 
     __host__ __device__ bitset operator~() const
@@ -352,13 +379,15 @@ namespace cu_stl
     __host__ __device__ friend bool operator==(const bitset& lhs,
                                                const bitset& rhs)
     {
-      detail::dual_lock guard(lhs.mutex_, rhs.mutex_);
-      for(size_type index = 0; index < lhs.words(); ++index)
-      {
-        if(lhs.words_[index] != rhs.words_[index])
-          return false;
-      }
-      return true;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bool),
+          detail::dual_lock guard(lhs.mutex_, rhs.mutex_), {
+        for(size_type index = 0; index < lhs.words(); ++index)
+        {
+          if(lhs.words_[index] != rhs.words_[index])
+            return false;
+        }
+        return true;
+      });
     }
 
     __host__ __device__ friend bool operator!=(const bitset& lhs,

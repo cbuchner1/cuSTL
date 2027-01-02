@@ -10,6 +10,11 @@
 // device-scope lock instead. That is an opt-out from system-scope atomics for
 // device-only contention; host/device and multi-device concurrent access are
 // not coherent in that mode.
+//
+// Container critical sections are wrapped in the pre-Volta warp-serialized
+// lock region from pascal_warp_serialization.hpp. On sm_70+ and on the host the
+// wrapper is the ordinary lock-guard scope; only sm_60/sm_61 emit the lane
+// loop that avoids same-warp lock deadlock.
 
 #include "config.hpp"
 
@@ -26,6 +31,8 @@
 #else
 #include <cu_managed/sync.cuh>
 #endif
+
+#include "pascal_warp_serialization.hpp"
 
 namespace cu_stl
 {
@@ -90,6 +97,11 @@ namespace cu_stl
 #if defined(__CUDA_ARCH__)
 #if __CUDA_ARCH__ >= 700
         __nanosleep(64);
+#else
+        // sm_60/sm_61 have no hardware sleep. Spin on clock64() for a bounded
+        // interval instead of hammering the contended atomic word.
+        const unsigned long long start = clock64();
+        while(clock64() - start < 128ull) {}
 #endif
 #else
         std::this_thread::yield();

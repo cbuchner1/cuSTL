@@ -2824,7 +2824,22 @@ TEST(DeviceAlgorithms, NumericScanTileScopes)
   });
   run_scan_test(count, [count](int* input, int* output,
                                unsigned long long*) {
+    scan_tile_kernel<2><<<1, 64>>>(input, output, count);
+    return cudaGetLastError();
+  });
+  run_scan_test(count, [count](int* input, int* output,
+                               unsigned long long*) {
     scan_tile_kernel<4><<<1, 64>>>(input, output, count);
+    return cudaGetLastError();
+  });
+  run_scan_test(count, [count](int* input, int* output,
+                               unsigned long long*) {
+    scan_tile_kernel<8><<<1, 64>>>(input, output, count);
+    return cudaGetLastError();
+  });
+  run_scan_test(count, [count](int* input, int* output,
+                               unsigned long long*) {
+    scan_tile_kernel<16><<<1, 64>>>(input, output, count);
     return cudaGetLastError();
   });
   run_scan_test(count, [count](int* input, int* output,

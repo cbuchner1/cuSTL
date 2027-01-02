@@ -240,19 +240,21 @@ namespace cu_stl
 
     __host__ __device__ list(const list& other)
     {
-      detail::lock_guard guard(other.mutex_);
-      copy_from_unlocked(other);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(other.mutex_)) {
+        copy_from_unlocked(other);
+      }
     }
 
     __host__ __device__ list(list&& other) noexcept
     {
-      detail::lock_guard guard(other.mutex_);
-      head_ = other.head_;
-      tail_ = other.tail_;
-      size_ = other.size_;
-      other.head_ = nullptr;
-      other.tail_ = nullptr;
-      other.size_ = 0;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(other.mutex_)) {
+        head_ = other.head_;
+        tail_ = other.tail_;
+        size_ = other.size_;
+        other.head_ = nullptr;
+        other.tail_ = nullptr;
+        other.size_ = 0;
+      }
     }
 
     __host__ __device__ ~list()
@@ -264,10 +266,12 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_lock guard(mutex_, other.mutex_);
-        list replacement;
-        replacement.copy_from_unlocked(other);
-        swap_content(replacement);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+            detail::dual_lock guard(mutex_, other.mutex_)) {
+          list replacement;
+          replacement.copy_from_unlocked(other);
+          swap_content(replacement);
+        }
       }
       return *this;
     }
@@ -276,24 +280,27 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_lock guard(mutex_, other.mutex_);
-        clear_unlocked();
-        head_ = other.head_;
-        tail_ = other.tail_;
-        size_ = other.size_;
-        other.head_ = nullptr;
-        other.tail_ = nullptr;
-        other.size_ = 0;
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+            detail::dual_lock guard(mutex_, other.mutex_)) {
+          clear_unlocked();
+          head_ = other.head_;
+          tail_ = other.tail_;
+          size_ = other.size_;
+          other.head_ = nullptr;
+          other.tail_ = nullptr;
+          other.size_ = 0;
+        }
       }
       return *this;
     }
 
     __host__ list& operator=(cu_stl::initializer_list<T> values)
     {
-      detail::lock_guard guard(mutex_);
-      list replacement(values);
-      swap_content(replacement);
-      return *this;
+      CU_STL_DETAIL_HOST_LOCKED(detail::lock_guard guard(mutex_)) {
+        list replacement(values);
+        swap_content(replacement);
+        return *this;
+      }
     }
 
     template<class InputIt,
@@ -302,79 +309,92 @@ namespace cu_stl
     __host__ __device__ void assign(InputIt first, InputIt last)
     {
       list replacement(first, last);
-      detail::lock_guard guard(mutex_);
-      swap_content(replacement);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        swap_content(replacement);
+      }
     }
 
     __host__ __device__ void assign(size_type count, const T& value)
     {
       list replacement(count, value);
-      detail::lock_guard guard(mutex_);
-      swap_content(replacement);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        swap_content(replacement);
+      }
     }
 
     __host__ void assign(cu_stl::initializer_list<T> values)
     {
       list replacement(values);
-      detail::lock_guard guard(mutex_);
-      swap_content(replacement);
+      CU_STL_DETAIL_HOST_LOCKED(detail::lock_guard guard(mutex_)) {
+        swap_content(replacement);
+      }
     }
 
     __host__ __device__ void swap(list& other) noexcept
     {
       if(this != &other)
       {
-        detail::dual_lock guard(mutex_, other.mutex_);
-        swap_content(other);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+            detail::dual_lock guard(mutex_, other.mutex_)) {
+          swap_content(other);
+        }
       }
     }
 
     __host__ __device__ size_type size() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return size_;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((size_type), detail::lock_guard guard(mutex_), {
+        return size_;
+      });
     }
 
     __host__ __device__ bool empty() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return size_ == 0;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bool), detail::lock_guard guard(mutex_), {
+        return size_ == 0;
+      });
     }
 
     __host__ __device__ reference front() noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return head_->value;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((reference), detail::lock_guard guard(mutex_), {
+        return head_->value;
+      });
     }
 
     __host__ __device__ const_reference front() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return head_->value;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_reference), detail::lock_guard guard(mutex_), {
+        return head_->value;
+      });
     }
 
     __host__ __device__ reference back() noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return tail_->value;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((reference), detail::lock_guard guard(mutex_), {
+        return tail_->value;
+      });
     }
 
     __host__ __device__ const_reference back() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return tail_->value;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_reference), detail::lock_guard guard(mutex_), {
+        return tail_->value;
+      });
     }
 
     __host__ __device__ iterator begin() noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return iterator(head_, this);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+        return iterator(head_, this);
+      });
     }
 
     __host__ __device__ const_iterator begin() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return const_iterator(head_, this);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_iterator), detail::lock_guard guard(mutex_), {
+        return const_iterator(head_, this);
+      });
     }
 
     __host__ __device__ const_iterator cbegin() const noexcept
@@ -429,76 +449,87 @@ namespace cu_stl
 
     __host__ __device__ void clear() noexcept
     {
-      detail::lock_guard guard(mutex_);
-      clear_unlocked();
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        clear_unlocked();
+      }
     }
 
     __host__ __device__ void push_back(const T& value)
     {
-      detail::lock_guard guard(mutex_);
-      push_back_unlocked(value);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        push_back_unlocked(value);
+      }
     }
 
     __host__ __device__ void push_back(T&& value)
     {
-      detail::lock_guard guard(mutex_);
-      push_back_unlocked(detail::move(value));
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        push_back_unlocked(detail::move(value));
+      }
     }
 
     template<class... Args>
     __host__ __device__ reference emplace_back(Args&&... args)
     {
-      detail::lock_guard guard(mutex_);
-      node* inserted = push_back_unlocked(detail::forward<Args>(args)...);
-      return inserted->value;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((reference), detail::lock_guard guard(mutex_), {
+        node* inserted = push_back_unlocked(detail::forward<Args>(args)...);
+        return inserted->value;
+      });
     }
 
     __host__ __device__ void push_front(const T& value)
     {
-      detail::lock_guard guard(mutex_);
-      push_front_unlocked(value);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        push_front_unlocked(value);
+      }
     }
 
     __host__ __device__ void push_front(T&& value)
     {
-      detail::lock_guard guard(mutex_);
-      push_front_unlocked(detail::move(value));
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        push_front_unlocked(detail::move(value));
+      }
     }
 
     template<class... Args>
     __host__ __device__ reference emplace_front(Args&&... args)
     {
-      detail::lock_guard guard(mutex_);
-      node* inserted = push_front_unlocked(detail::forward<Args>(args)...);
-      return inserted->value;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((reference), detail::lock_guard guard(mutex_), {
+        node* inserted = push_front_unlocked(detail::forward<Args>(args)...);
+        return inserted->value;
+      });
     }
 
     __host__ __device__ void pop_back() noexcept
     {
-      detail::lock_guard guard(mutex_);
-      node* target = tail_;
-      unlink_unlocked(target);
-      delete target;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        node* target = tail_;
+        unlink_unlocked(target);
+        delete target;
+      }
     }
 
     __host__ __device__ void pop_front() noexcept
     {
-      detail::lock_guard guard(mutex_);
-      node* target = head_;
-      unlink_unlocked(target);
-      delete target;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        node* target = head_;
+        unlink_unlocked(target);
+        delete target;
+      }
     }
 
     __host__ __device__ iterator insert(const_iterator position, const T& value)
     {
-      detail::lock_guard guard(mutex_);
-      return iterator(insert_unlocked(position.base(), value), this);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+        return iterator(insert_unlocked(position.base(), value), this);
+      });
     }
 
     __host__ __device__ iterator insert(const_iterator position, T&& value)
     {
-      detail::lock_guard guard(mutex_);
-      return iterator(insert_unlocked(position.base(), detail::move(value)), this);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+        return iterator(insert_unlocked(position.base(), detail::move(value)), this);
+      });
     }
 
     template<class InputIt,
@@ -508,152 +539,159 @@ namespace cu_stl
                                         InputIt first, InputIt last)
     {
       list values(first, last);
-      detail::lock_guard guard(mutex_);
-      return insert_range_unlocked(position, values);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+        return insert_range_unlocked(position, values);
+      });
     }
 
     __host__ __device__ iterator insert(const_iterator position,
                                         size_type count, const T& value)
     {
       list values(count, value);
-      detail::lock_guard guard(mutex_);
-      return insert_range_unlocked(position, values);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+        return insert_range_unlocked(position, values);
+      });
     }
 
     __host__ iterator insert(const_iterator position,
                              cu_stl::initializer_list<T> values)
     {
       list replacement(values);
-      detail::lock_guard guard(mutex_);
-      return insert_range_unlocked(position, replacement);
+      CU_STL_DETAIL_HOST_LOCKED(detail::lock_guard guard(mutex_)) {
+        return insert_range_unlocked(position, replacement);
+      }
     }
 
     template<class... Args>
     __host__ __device__ iterator emplace(const_iterator position, Args&&... args)
     {
-      detail::lock_guard guard(mutex_);
-      return iterator(
-          insert_unlocked(position.base(), detail::forward<Args>(args)...), this);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+        return iterator(
+            insert_unlocked(position.base(), detail::forward<Args>(args)...), this);
+      });
     }
 
     __host__ __device__ iterator erase(const_iterator position)
     {
-      detail::lock_guard guard(mutex_);
-      node* target = const_cast<node*>(position.base());
-      if(target == nullptr)
-        detail::fail_out_of_range("cu_stl::list::erase: end iterator");
-      node* next = target->next;
-      unlink_unlocked(target);
-      delete target;
-      return iterator(next, this);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+        node* target = const_cast<node*>(position.base());
+        if(target == nullptr)
+          detail::fail_out_of_range("cu_stl::list::erase: end iterator");
+        node* next = target->next;
+        unlink_unlocked(target);
+        delete target;
+        return iterator(next, this);
+      });
     }
 
     __host__ __device__ iterator erase(const_iterator first, const_iterator last)
     {
-      detail::lock_guard guard(mutex_);
-      node* current = const_cast<node*>(first.base());
-      node* final = const_cast<node*>(last.base());
-      while(current != final)
-      {
-        if(current == nullptr)
-          detail::fail_out_of_range("cu_stl::list::erase: invalid range");
-        node* next = current->next;
-        unlink_unlocked(current);
-        delete current;
-        current = next;
-      }
-      return iterator(final, this);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+        node* current = const_cast<node*>(first.base());
+        node* final = const_cast<node*>(last.base());
+        while(current != final)
+        {
+          if(current == nullptr)
+            detail::fail_out_of_range("cu_stl::list::erase: invalid range");
+          node* next = current->next;
+          unlink_unlocked(current);
+          delete current;
+          current = next;
+        }
+        return iterator(final, this);
+      });
     }
 
   public:
     template<class Compare>
     __host__ __device__ void sort(Compare compare)
     {
-      detail::lock_guard guard(mutex_);
-      if(size_ < 2)
-        return;
-      node* list = head_;
-      head_ = nullptr;
-      tail_ = nullptr;
-      for(size_type width = 1; width < size_; width *= 2)
-      {
-        node* current = list;
-        node* new_head = nullptr;
-        node* new_tail = nullptr;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((void), detail::lock_guard guard(mutex_), {
+        if(size_ < 2)
+          return;
+        node* list = head_;
+        head_ = nullptr;
+        tail_ = nullptr;
+        for(size_type width = 1; width < size_; width *= 2)
+        {
+          node* current = list;
+          node* new_head = nullptr;
+          node* new_tail = nullptr;
+          while(current != nullptr)
+          {
+            node* left = current;
+            node* left_end = left;
+            for(size_type index = 1;
+                index < width && left_end->next != nullptr; ++index)
+              left_end = left_end->next;
+            node* right = left_end->next;
+            left_end->next = nullptr;
+            node* right_end = right;
+            if(right != nullptr)
+            {
+              for(size_type index = 1;
+                  index < width && right_end->next != nullptr; ++index)
+                right_end = right_end->next;
+            }
+            node* next = nullptr;
+            if(right_end != nullptr)
+            {
+              next = right_end->next;
+              right_end->next = nullptr;
+            }
+            node* merged_head = nullptr;
+            node* merged_tail = nullptr;
+            while(left != nullptr && right != nullptr)
+            {
+              node* chosen;
+              if(compare(right->value, left->value))
+              {
+                chosen = right;
+                right = right->next;
+              }
+              else
+              {
+                chosen = left;
+                left = left->next;
+              }
+              chosen->next = nullptr;
+              if(merged_tail != nullptr)
+                merged_tail->next = chosen;
+              else
+                merged_head = chosen;
+              merged_tail = chosen;
+            }
+            node* remaining = left != nullptr ? left : right;
+            if(remaining != nullptr)
+            {
+              if(merged_tail != nullptr)
+                merged_tail->next = remaining;
+              else
+                merged_head = remaining;
+              while(remaining->next != nullptr)
+                remaining = remaining->next;
+              merged_tail = remaining;
+            }
+            if(new_tail != nullptr)
+              new_tail->next = merged_head;
+            else
+              new_head = merged_head;
+            new_tail = merged_tail;
+            current = next;
+          }
+          list = new_head;
+        }
+        head_ = list;
+        node* previous = nullptr;
+        node* current = head_;
         while(current != nullptr)
         {
-          node* left = current;
-          node* left_end = left;
-          for(size_type index = 1;
-              index < width && left_end->next != nullptr; ++index)
-            left_end = left_end->next;
-          node* right = left_end->next;
-          left_end->next = nullptr;
-          node* right_end = right;
-          if(right != nullptr)
-          {
-            for(size_type index = 1;
-                index < width && right_end->next != nullptr; ++index)
-              right_end = right_end->next;
-          }
-          node* next = nullptr;
-          if(right_end != nullptr)
-          {
-            next = right_end->next;
-            right_end->next = nullptr;
-          }
-          node* merged_head = nullptr;
-          node* merged_tail = nullptr;
-          while(left != nullptr && right != nullptr)
-          {
-            node* chosen;
-            if(compare(right->value, left->value))
-            {
-              chosen = right;
-              right = right->next;
-            }
-            else
-            {
-              chosen = left;
-              left = left->next;
-            }
-            chosen->next = nullptr;
-            if(merged_tail != nullptr)
-              merged_tail->next = chosen;
-            else
-              merged_head = chosen;
-            merged_tail = chosen;
-          }
-          node* remaining = left != nullptr ? left : right;
-          if(remaining != nullptr)
-          {
-            if(merged_tail != nullptr)
-              merged_tail->next = remaining;
-            else
-              merged_head = remaining;
-            while(remaining->next != nullptr)
-              remaining = remaining->next;
-            merged_tail = remaining;
-          }
-          if(new_tail != nullptr)
-            new_tail->next = merged_head;
-          else
-            new_head = merged_head;
-          new_tail = merged_tail;
-          current = next;
+          current->previous = previous;
+          previous = current;
+          current = current->next;
         }
-        list = new_head;
-      }
-      head_ = list;
-      node* previous = nullptr;
-      node* current = head_;
-      while(current != nullptr)
-      {
-        current->previous = previous;
-        previous = current;
-        current = current->next;
-      }
-      tail_ = previous;
+        tail_ = previous;
+      });
     }
 
     __host__ __device__ void sort()
@@ -667,61 +705,63 @@ namespace cu_stl
     {
       if(this == &other)
         return;
-      detail::dual_lock guard(mutex_, other.mutex_);
-      if(other.size_ == 0)
-        return;
-      if(size_ == 0)
-      {
-        head_ = other.head_;
-        tail_ = other.tail_;
-        size_ = other.size_;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((void),
+          detail::dual_lock guard(mutex_, other.mutex_), {
+        if(other.size_ == 0)
+          return;
+        if(size_ == 0)
+        {
+          head_ = other.head_;
+          tail_ = other.tail_;
+          size_ = other.size_;
+          other.head_ = nullptr;
+          other.tail_ = nullptr;
+          other.size_ = 0;
+          return;
+        }
+        node* left = head_;
+        node* right = other.head_;
+        node* result_head = nullptr;
+        node* result_tail = nullptr;
+        while(left != nullptr && right != nullptr)
+        {
+          node* chosen;
+          if(compare(right->value, left->value))
+          {
+            chosen = right;
+            right = right->next;
+          }
+          else
+          {
+            chosen = left;
+            left = left->next;
+          }
+          chosen->previous = result_tail;
+          chosen->next = nullptr;
+          if(result_tail != nullptr)
+            result_tail->next = chosen;
+          else
+            result_head = chosen;
+          result_tail = chosen;
+        }
+        node* remaining = left != nullptr ? left : right;
+        node* remaining_tail = left != nullptr ? tail_ : other.tail_;
+        if(remaining != nullptr)
+        {
+          remaining->previous = result_tail;
+          if(result_tail != nullptr)
+            result_tail->next = remaining;
+          else
+            result_head = remaining;
+          result_tail = remaining_tail;
+        }
+        head_ = result_head;
+        tail_ = result_tail;
+        size_ += other.size_;
         other.head_ = nullptr;
         other.tail_ = nullptr;
         other.size_ = 0;
-        return;
-      }
-      node* left = head_;
-      node* right = other.head_;
-      node* result_head = nullptr;
-      node* result_tail = nullptr;
-      while(left != nullptr && right != nullptr)
-      {
-        node* chosen;
-        if(compare(right->value, left->value))
-        {
-          chosen = right;
-          right = right->next;
-        }
-        else
-        {
-          chosen = left;
-          left = left->next;
-        }
-        chosen->previous = result_tail;
-        chosen->next = nullptr;
-        if(result_tail != nullptr)
-          result_tail->next = chosen;
-        else
-          result_head = chosen;
-        result_tail = chosen;
-      }
-      node* remaining = left != nullptr ? left : right;
-      node* remaining_tail = left != nullptr ? tail_ : other.tail_;
-      if(remaining != nullptr)
-      {
-        remaining->previous = result_tail;
-        if(result_tail != nullptr)
-          result_tail->next = remaining;
-        else
-          result_head = remaining;
-        result_tail = remaining_tail;
-      }
-      head_ = result_head;
-      tail_ = result_tail;
-      size_ += other.size_;
-      other.head_ = nullptr;
-      other.tail_ = nullptr;
-      other.size_ = 0;
+      });
     }
 
     __host__ __device__ void merge(list& other)
@@ -732,61 +772,64 @@ namespace cu_stl
 
     __host__ __device__ void remove(const T& value)
     {
-      detail::lock_guard guard(mutex_);
-      node* current = head_;
-      while(current != nullptr)
-      {
-        if(current->value == value)
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        node* current = head_;
+        while(current != nullptr)
         {
-          node* next = current->next;
-          unlink_unlocked(current);
-          delete current;
-          current = next;
+          if(current->value == value)
+          {
+            node* next = current->next;
+            unlink_unlocked(current);
+            delete current;
+            current = next;
+          }
+          else
+            current = current->next;
         }
-        else
-          current = current->next;
       }
     }
 
     template<class Predicate>
     __host__ __device__ void remove_if(Predicate predicate)
     {
-      detail::lock_guard guard(mutex_);
-      node* current = head_;
-      while(current != nullptr)
-      {
-        if(predicate(current->value))
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        node* current = head_;
+        while(current != nullptr)
         {
-          node* next = current->next;
-          unlink_unlocked(current);
-          delete current;
-          current = next;
+          if(predicate(current->value))
+          {
+            node* next = current->next;
+            unlink_unlocked(current);
+            delete current;
+            current = next;
+          }
+          else
+            current = current->next;
         }
-        else
-          current = current->next;
       }
     }
 
     template<class BinaryPredicate>
     __host__ __device__ void unique(BinaryPredicate predicate)
     {
-      detail::lock_guard guard(mutex_);
-      node* current = head_;
-      while(current != nullptr && current->next != nullptr)
-      {
-        if(predicate(current->value, current->next->value))
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        node* current = head_;
+        while(current != nullptr && current->next != nullptr)
         {
-          node* target = current->next;
-          current->next = target->next;
-          if(target->next != nullptr)
-            target->next->previous = current;
+          if(predicate(current->value, current->next->value))
+          {
+            node* target = current->next;
+            current->next = target->next;
+            if(target->next != nullptr)
+              target->next->previous = current;
+            else
+              tail_ = current;
+            --size_;
+            delete target;
+          }
           else
-            tail_ = current;
-          --size_;
-          delete target;
+            current = current->next;
         }
-        else
-          current = current->next;
       }
     }
 
@@ -798,36 +841,38 @@ namespace cu_stl
 
     __host__ __device__ void reverse()
     {
-      detail::lock_guard guard(mutex_);
-      node* current = head_;
-      while(current != nullptr)
-      {
-        node* next = current->next;
-        node* previous = current->previous;
-        current->next = previous;
-        current->previous = next;
-        current = next;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        node* current = head_;
+        while(current != nullptr)
+        {
+          node* next = current->next;
+          node* previous = current->previous;
+          current->next = previous;
+          current->previous = next;
+          current = next;
+        }
+        detail::swap(head_, tail_);
       }
-      detail::swap(head_, tail_);
     }
 
     __host__ __device__ void splice(const_iterator position, list& other)
     {
       if(this == &other)
       {
-        detail::lock_guard guard(mutex_);
-        if(other.size_ == 0)
-          return;
-        splice_chain_unlocked(const_cast<node*>(position.base()), other,
-                              other.head_, nullptr, other.size_);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+          if(other.size_ != 0)
+            splice_chain_unlocked(const_cast<node*>(position.base()), other,
+                                  other.head_, nullptr, other.size_);
+        }
       }
       else
       {
-        detail::dual_lock guard(mutex_, other.mutex_);
-        if(other.size_ == 0)
-          return;
-        splice_chain_unlocked(const_cast<node*>(position.base()), other,
-                              other.head_, nullptr, other.size_);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+            detail::dual_lock guard(mutex_, other.mutex_)) {
+          if(other.size_ != 0)
+            splice_chain_unlocked(const_cast<node*>(position.base()), other,
+                                  other.head_, nullptr, other.size_);
+        }
       }
     }
 
@@ -841,23 +886,26 @@ namespace cu_stl
     {
       if(this == &other)
       {
-        detail::lock_guard guard(mutex_);
-        node* target = const_cast<node*>(iterator.base());
-        if(target == nullptr)
-          detail::fail_out_of_range("cu_stl::list::splice: invalid iterator");
-        node* position_node = const_cast<node*>(position.base());
-        if(position_node == target || position_node == target->next)
-          return;
-        splice_chain_unlocked(position_node, other, target, target->next, 1);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+          node* target = const_cast<node*>(iterator.base());
+          if(target == nullptr)
+            detail::fail_out_of_range("cu_stl::list::splice: invalid iterator");
+          node* position_node = const_cast<node*>(position.base());
+          if(position_node != target && position_node != target->next)
+            splice_chain_unlocked(position_node, other, target, target->next,
+                                  1);
+        }
       }
       else
       {
-        detail::dual_lock guard(mutex_, other.mutex_);
-        node* target = const_cast<node*>(iterator.base());
-        if(target == nullptr)
-          detail::fail_out_of_range("cu_stl::list::splice: invalid iterator");
-        splice_chain_unlocked(const_cast<node*>(position.base()), other,
-                              target, target->next, 1);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+            detail::dual_lock guard(mutex_, other.mutex_)) {
+          node* target = const_cast<node*>(iterator.base());
+          if(target == nullptr)
+            detail::fail_out_of_range("cu_stl::list::splice: invalid iterator");
+          splice_chain_unlocked(const_cast<node*>(position.base()), other,
+                                target, target->next, 1);
+        }
       }
     }
 
@@ -882,15 +930,18 @@ namespace cu_stl
         return;
       if(this == &other)
       {
-        detail::lock_guard guard(mutex_);
-        splice_chain_unlocked(const_cast<node*>(position.base()), other,
-                              first_node, last_node, count);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+          splice_chain_unlocked(const_cast<node*>(position.base()), other,
+                                first_node, last_node, count);
+        }
       }
       else
       {
-        detail::dual_lock guard(mutex_, other.mutex_);
-        splice_chain_unlocked(const_cast<node*>(position.base()), other,
-                              first_node, last_node, count);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+            detail::dual_lock guard(mutex_, other.mutex_)) {
+          splice_chain_unlocked(const_cast<node*>(position.base()), other,
+                                first_node, last_node, count);
+        }
       }
     }
 

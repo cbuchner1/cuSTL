@@ -110,59 +110,20 @@ namespace cu_stl
 
     __host__ __device__ array(const array& other)
     {
-      detail::lock_guard guard(other.mutex_);
-      if constexpr(N > 0)
-      {
-        size_type constructed = 0;
-#if defined(__CUDA_ARCH__)
-        for(; constructed < N; ++constructed)
-          cu_managed::construct_at(storage_pointer() + constructed,
-                               other.storage_pointer()[constructed]);
-#else
-        try
-        {
-          for(; constructed < N; ++constructed)
-            cu_managed::construct_at(storage_pointer() + constructed,
-                                 other.storage_pointer()[constructed]);
-        }
-        catch(...)
-        {
-          cu_managed::destroy_range(storage_pointer(),
-                                storage_pointer() + constructed);
-          throw;
-        }
-#endif
-      }
-    }
-
-    __host__ __device__ array(array&& other) noexcept(
-        std::is_nothrow_move_constructible<T>::value)
-    {
-      detail::lock_guard guard(other.mutex_);
-      if constexpr(N > 0)
-      {
-        if constexpr(std::is_nothrow_move_constructible<T>::value)
-        {
-          for(size_type index = 0; index < N; ++index)
-            cu_managed::construct_at(
-                storage_pointer() + index,
-                detail::move(other.storage_pointer()[index]));
-        }
-        else
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(other.mutex_)) {
+        if constexpr(N > 0)
         {
           size_type constructed = 0;
 #if defined(__CUDA_ARCH__)
           for(; constructed < N; ++constructed)
-            cu_managed::construct_at(
-                storage_pointer() + constructed,
-                detail::move(other.storage_pointer()[constructed]));
+            cu_managed::construct_at(storage_pointer() + constructed,
+                                 other.storage_pointer()[constructed]);
 #else
           try
           {
             for(; constructed < N; ++constructed)
-              cu_managed::construct_at(
-                  storage_pointer() + constructed,
-                  detail::move(other.storage_pointer()[constructed]));
+              cu_managed::construct_at(storage_pointer() + constructed,
+                                   other.storage_pointer()[constructed]);
           }
           catch(...)
           {
@@ -171,6 +132,47 @@ namespace cu_stl
             throw;
           }
 #endif
+        }
+      }
+    }
+
+    __host__ __device__ array(array&& other) noexcept(
+        std::is_nothrow_move_constructible<T>::value)
+    {
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(other.mutex_)) {
+        if constexpr(N > 0)
+        {
+          if constexpr(std::is_nothrow_move_constructible<T>::value)
+          {
+            for(size_type index = 0; index < N; ++index)
+              cu_managed::construct_at(
+                  storage_pointer() + index,
+                  detail::move(other.storage_pointer()[index]));
+          }
+          else
+          {
+            size_type constructed = 0;
+#if defined(__CUDA_ARCH__)
+            for(; constructed < N; ++constructed)
+              cu_managed::construct_at(
+                  storage_pointer() + constructed,
+                  detail::move(other.storage_pointer()[constructed]));
+#else
+            try
+            {
+              for(; constructed < N; ++constructed)
+                cu_managed::construct_at(
+                    storage_pointer() + constructed,
+                    detail::move(other.storage_pointer()[constructed]));
+            }
+            catch(...)
+            {
+              cu_managed::destroy_range(storage_pointer(),
+                                    storage_pointer() + constructed);
+              throw;
+            }
+#endif
+          }
         }
       }
     }
@@ -185,11 +187,13 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_lock guard(mutex_, other.mutex_);
-        if constexpr(N > 0)
-        {
-          for(size_type index = 0; index < N; ++index)
-            storage_pointer()[index] = other.storage_pointer()[index];
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+            detail::dual_lock guard(mutex_, other.mutex_)) {
+          if constexpr(N > 0)
+          {
+            for(size_type index = 0; index < N; ++index)
+              storage_pointer()[index] = other.storage_pointer()[index];
+          }
         }
       }
       return *this;
@@ -200,12 +204,14 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_lock guard(mutex_, other.mutex_);
-        if constexpr(N > 0)
-        {
-          for(size_type index = 0; index < N; ++index)
-            storage_pointer()[index] =
-                detail::move(other.storage_pointer()[index]);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+            detail::dual_lock guard(mutex_, other.mutex_)) {
+          if constexpr(N > 0)
+          {
+            for(size_type index = 0; index < N; ++index)
+              storage_pointer()[index] =
+                  detail::move(other.storage_pointer()[index]);
+          }
         }
       }
       return *this;
@@ -228,26 +234,30 @@ namespace cu_stl
 
     __host__ __device__ pointer data() noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return storage_pointer();
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((pointer), detail::lock_guard guard(mutex_), {
+        return storage_pointer();
+      });
     }
 
     __host__ __device__ const_pointer data() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return storage_pointer();
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_pointer), detail::lock_guard guard(mutex_), {
+        return storage_pointer();
+      });
     }
 
     __host__ __device__ iterator begin() noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return storage_pointer();
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+        return storage_pointer();
+      });
     }
 
     __host__ __device__ const_iterator begin() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return storage_pointer();
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_iterator), detail::lock_guard guard(mutex_), {
+        return storage_pointer();
+      });
     }
 
     __host__ __device__ const_iterator cbegin() const noexcept
@@ -257,14 +267,16 @@ namespace cu_stl
 
     __host__ __device__ iterator end() noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return end_pointer_unlocked();
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+        return end_pointer_unlocked();
+      });
     }
 
     __host__ __device__ const_iterator end() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return end_pointer_unlocked();
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_iterator), detail::lock_guard guard(mutex_), {
+        return end_pointer_unlocked();
+      });
     }
 
     __host__ __device__ const_iterator cend() const noexcept
@@ -274,14 +286,16 @@ namespace cu_stl
 
     __host__ __device__ reverse_iterator rbegin() noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return reverse_iterator(end_pointer_unlocked());
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((reverse_iterator), detail::lock_guard guard(mutex_), {
+        return reverse_iterator(end_pointer_unlocked());
+      });
     }
 
     __host__ __device__ const_reverse_iterator rbegin() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return const_reverse_iterator(end_pointer_unlocked());
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_reverse_iterator), detail::lock_guard guard(mutex_), {
+        return const_reverse_iterator(end_pointer_unlocked());
+      });
     }
 
     __host__ __device__ const_reverse_iterator crbegin() const noexcept
@@ -291,14 +305,16 @@ namespace cu_stl
 
     __host__ __device__ reverse_iterator rend() noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return reverse_iterator(storage_pointer());
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((reverse_iterator), detail::lock_guard guard(mutex_), {
+        return reverse_iterator(storage_pointer());
+      });
     }
 
     __host__ __device__ const_reverse_iterator rend() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return const_reverse_iterator(storage_pointer());
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_reverse_iterator), detail::lock_guard guard(mutex_), {
+        return const_reverse_iterator(storage_pointer());
+      });
     }
 
     __host__ __device__ const_reverse_iterator crend() const noexcept
@@ -308,64 +324,73 @@ namespace cu_stl
 
     __host__ __device__ reference operator[](size_type index) noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return storage_pointer()[index];
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((reference), detail::lock_guard guard(mutex_), {
+        return storage_pointer()[index];
+      });
     }
 
     __host__ __device__ const_reference operator[](
         size_type index) const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return storage_pointer()[index];
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_reference), detail::lock_guard guard(mutex_), {
+        return storage_pointer()[index];
+      });
     }
 
     __host__ __device__ reference at(size_type index)
     {
-      detail::lock_guard guard(mutex_);
-      if(index >= N)
-        detail::fail_out_of_range("cu_stl::array::at: index out of range");
-      return storage_pointer()[index];
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((reference), detail::lock_guard guard(mutex_), {
+        if(index >= N)
+          detail::fail_out_of_range("cu_stl::array::at: index out of range");
+        return storage_pointer()[index];
+      });
     }
 
     __host__ __device__ const_reference at(size_type index) const
     {
-      detail::lock_guard guard(mutex_);
-      if(index >= N)
-        detail::fail_out_of_range("cu_stl::array::at: index out of range");
-      return storage_pointer()[index];
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_reference), detail::lock_guard guard(mutex_), {
+        if(index >= N)
+          detail::fail_out_of_range("cu_stl::array::at: index out of range");
+        return storage_pointer()[index];
+      });
     }
 
     __host__ __device__ reference front() noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return storage_pointer()[0];
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((reference), detail::lock_guard guard(mutex_), {
+        return storage_pointer()[0];
+      });
     }
 
     __host__ __device__ const_reference front() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return storage_pointer()[0];
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_reference), detail::lock_guard guard(mutex_), {
+        return storage_pointer()[0];
+      });
     }
 
     __host__ __device__ reference back() noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return storage_pointer()[N - 1];
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((reference), detail::lock_guard guard(mutex_), {
+        return storage_pointer()[N - 1];
+      });
     }
 
     __host__ __device__ const_reference back() const noexcept
     {
-      detail::lock_guard guard(mutex_);
-      return storage_pointer()[N - 1];
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_reference), detail::lock_guard guard(mutex_), {
+        return storage_pointer()[N - 1];
+      });
     }
 
     __host__ __device__ void fill(const T& value)
     {
-      detail::lock_guard guard(mutex_);
-      if constexpr(N > 0)
-      {
-        for(size_type index = 0; index < N; ++index)
-          storage_pointer()[index] = value;
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+        if constexpr(N > 0)
+        {
+          for(size_type index = 0; index < N; ++index)
+            storage_pointer()[index] = value;
+        }
       }
     }
 
@@ -374,12 +399,14 @@ namespace cu_stl
     {
       if(this != &other)
       {
-        detail::dual_lock guard(mutex_, other.mutex_);
-        if constexpr(N > 0)
-        {
-          for(size_type index = 0; index < N; ++index)
-            detail::swap(storage_pointer()[index],
-                         other.storage_pointer()[index]);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+            detail::dual_lock guard(mutex_, other.mutex_)) {
+          if constexpr(N > 0)
+          {
+            for(size_type index = 0; index < N; ++index)
+              detail::swap(storage_pointer()[index],
+                           other.storage_pointer()[index]);
+          }
         }
       }
     }

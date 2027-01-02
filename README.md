@@ -65,7 +65,7 @@ coverage, concurrency behavior, and packaging are subject to change, including
 incompatible changes. It is not production-ready; use it for evaluation,
 experiments, and prototypes rather than as a stable dependency.
 
-The current version is 0.5.3. See
+The current version is 0.5.4. See
 [Implementation status](docs/design.md#implementation-status) for current
 algorithm coverage and
 [Verification status](docs/design.md#verification-status) for the verification
@@ -73,14 +73,27 @@ record.
 
 Requirements:
 
-- CMake 3.20 or newer
+- CMake 3.20 or newer; CMake 4.5 or newer when Clang is used with CUDA 13.x
 - C++20 host and device code (CUDA 12.9 is the tested CUDA release)
-- cuManaged 0.7.6 installed as the CMake package `cu_managed`
-- cuLaunch 0.2.0 installed as the CMake package `cu_launch`
-- CUDA compute capability 7.0 or newer (cuManaged requires system-scope
-  atomics)
+- cuManaged 0.7.7 installed as the CMake package `cu_managed`
+- cuLaunch 0.2.1 installed as the CMake package `cu_launch`
+- CUDA compute capability 6.0 or newer for owning containers and device
+  algorithms. sm_61 is the first runtime-validated Pascal target; sm_60 shares
+  the same pre-Volta code path. Device algorithms are validated on sm_61 for
+  single-thread, block, coalesced, thread-block tile sizes 1, 2, 4, 8, 16, and
+  32, and cooperative grid scopes. See
+  [Device parallel algorithms](docs/device-algorithms.md) for the remaining
+  pre-Volta coalesced-group limits.
+- Clang 20+ when Clang is the CUDA compiler; Clang 22+ with CUDA 13.x
 - cuManaged's normal toolchain requirements, including relocatable device
   code (RDC)
+
+On sm_60/sm_61, cuSTL serializes each container critical section at warp level
+to avoid the pre-Volta same-warp lock deadlock. This does not make direct
+same-warp use of `cu_managed::system_mutex` safe; that restriction remains in
+cuManaged. Callbacks invoked by cuSTL while a container lock is held must not
+use warp- or block-collective operations. See
+[Concurrency contract](docs/design.md#concurrency-contract).
 
 ## Building
 
@@ -89,11 +102,11 @@ pinned cuManaged/cuLaunch revisions only when they are missing. Set
 `-DCU_STL_FETCH_DEPS=OFF` to require installed packages, or `ON` to enable the
 fallback when cuSTL is included as a subproject. The cache variables
 `CU_STL_CU_MANAGED_REVISION` and `CU_STL_CU_LAUNCH_REVISION` pin the fetched
-release tags (`v0.7.6` and `v0.2.0` by default); use `FETCHCONTENT_SOURCE_DIR_*` for offline/local checkouts. Host-only
+release tags (`v0.7.7` and `v0.2.1` by default); use `FETCHCONTENT_SOURCE_DIR_*` for offline/local checkouts. Host-only
 fallback configures the cuManaged repository root with
 `CU_MANAGED_HOST_ONLY=ON`, so no `SOURCE_SUBDIR host` is needed.
 
-You can instead install cuManaged 0.7.6 and cuLaunch 0.2.0 first. From their
+You can instead install cuManaged 0.7.7 and cuLaunch 0.2.1 first. From their
 checkouts:
 
 ```sh
@@ -130,7 +143,21 @@ ctest --preset clang --output-on-failure
 The `nvcc` preset uses g++ for host code and nvcc for CUDA, with g++ as the
 CUDA host compiler, so host and device-link symbols share one ABI. The `clang`
 preset uses Clang 20+ as both the C++ and CUDA compiler. C++20 and CUDA 12.9 are
-the tested baseline.
+the tested baseline. The `nvcc` and `clang` presets leave
+`CMAKE_CUDA_ARCHITECTURES` unset: a top-level configure detects the installed
+NVIDIA GPUs and selects every architecture supported by both the CUDA Toolkit
+and cuSTL (compute capability 6.0 or newer). If detection is unavailable, the
+build is cross-compiling, or no compatible GPU is found, the portable fallback
+is 70 for CUDA 12.x and 75 for CUDA 13.x. Explicit `CMAKE_CUDA_ARCHITECTURES`
+(including CMake's `native` value) and the `CUDAARCHS` environment variable
+always win; detection is top-level only. The `pascal` preset pins sm_61 for
+Pascal validation:
+
+```sh
+cmake --preset pascal -DCMAKE_PREFIX_PATH="/path/to/cu_managed/install;/path/to/cu_launch/install"
+cmake --build --preset pascal
+ctest --preset pascal --output-on-failure
+```
 
 For a CPU-only build without CUDA, install the host-only cuManaged and
 cuLaunch packages and use the host preset:
@@ -204,7 +231,7 @@ complete list, caveats, and run commands. CMake provides the aggregate targets
 ## CMake integration
 
 ```cmake
-find_package(cu_stl 0.5.3 CONFIG REQUIRED)
+find_package(cu_stl 0.5.4 CONFIG REQUIRED)
 
 add_executable(my_app main.cu)
 target_link_libraries(my_app PRIVATE cu_stl::cu_stl)
@@ -226,6 +253,13 @@ The container lock uses system-scope atomics by default. See
 [Choosing a lock scope](docs/design.md#choosing-a-lock-scope) for the per-target
 device-scope opt-out and its safety and performance tradeoff.
 
+The installed cuSTL package reports the validated minimum compute capability as
+`CU_STL_CONTAINER_MIN_COMPUTE_CAPABILITY=60` and
+`CU_STL_COOPERATIVE_MIN_COMPUTE_CAPABILITY=60`. The pre-Volta algorithm
+validation covers the scopes described in
+[Device parallel algorithms](docs/device-algorithms.md); NVIDIA's general
+coalesced-group API remains documented for sm_70+.
+
 ## Known limitations
 
 cuSTL is deliberately not a complete C++ STL implementation. The main gaps are:
@@ -235,6 +269,17 @@ cuSTL is deliberately not a complete C++ STL implementation. The main gaps are:
   trap.
 - Container operations are locked individually; references and iterators are not
   protected across a concurrent mutation.
+- Owning containers and device algorithms support compute capability 6.0 and
+  newer, with sm_61 as the first runtime-validated Pascal target; sm_60 shares
+  the same code path but has not been runtime-validated. The device-algorithm
+  suite passes on sm_61 for single-thread, block, coalesced, thread-block tile
+  sizes 1, 2, 4, 8, 16, and 32, and cooperative grid scopes. NVIDIA specifies
+  the general coalesced-group API for sm_70+ (independent thread scheduling);
+  cuSTL forms coalesced groups only at warp-uniform points, so user-created
+  coalesced groups formed under divergence and match-based partitioning
+  (`match_any`, `match_all`, `labeled_partition`, `binary_partition`) remain
+  outside the pre-Volta guarantee. On pre-Volta devices, direct same-warp use
+  of `cu_managed::system_mutex` by user code remains unsupported.
 - The utility and range layers have deliberate gaps: simplified `optional` and
   `variant` semantics, integer-only `charconv`, a small view layer, and no
   host-only forwarding wrappers.
@@ -278,7 +323,7 @@ enabled. A scheduled job checks external links.
 - [Standard library interoperability](docs/standard-library-interop.md)
 - [cuManaged integration notes](docs/cumanaged-integration.md)
 - [Testing tiers](docs/testing.md)
-- [cuManaged 0.7.6 documentation](https://github.com/cbuchner1/cuManaged)
+- [cuManaged 0.7.7 documentation](https://github.com/cbuchner1/cuManaged)
 
 ## Author
 

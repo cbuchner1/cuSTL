@@ -5,15 +5,32 @@
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
-find_dependency(cu_launch 0.2.0 CONFIG)
+find_dependency(cu_launch 0.2.1 CONFIG)
+# Build mode of this cuSTL package. cu_stl_configure() uses it to select the
+# cuManaged host package or the CUDA package; a source build of cuManaged
+# exposes both target sets at once.
+set(CU_STL_HOST_ONLY @CU_STL_HOST_ONLY@)
 if(@CU_STL_HOST_ONLY@)
-  find_dependency(cu_managed_host 0.7.6 EXACT CONFIG)
+  find_dependency(cu_managed_host 0.7.7 EXACT CONFIG)
 else()
   find_dependency(CUDAToolkit)
-  find_dependency(cu_managed 0.7.6 EXACT CONFIG)
+  find_dependency(cu_managed 0.7.7 EXACT CONFIG)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/cu_stlTargets.cmake")
+
+# Feature support exposed to consumers:
+# - Owning containers support compute capability 6.0 and newer. sm_61 (Pascal
+#   P4000) is the first runtime-validated target; sm_60 shares the same code
+#   path but requires separate runtime validation.
+# - Device algorithms are validated on sm_61 for single-thread, block,
+#   coalesced, thread-block tile sizes 1, 2, 4, 8, 16, and 32, and cooperative
+#   grid scopes. NVIDIA's general coalesced-group API is specified for sm_70+;
+#   cuSTL forms coalesced groups only at warp-uniform points. User-created
+#   coalesced groups formed under divergence and match-based partitioning remain
+#   outside the pre-Volta guarantee.
+set(CU_STL_CONTAINER_MIN_COMPUTE_CAPABILITY 60)
+set(CU_STL_COOPERATIVE_MIN_COMPUTE_CAPABILITY 60)
 
 if(NOT DEFINED CU_STL_DEVICE_SCOPE_LOCKS)
   set(CU_STL_DEVICE_SCOPE_LOCKS @CU_STL_DEVICE_SCOPE_LOCKS@ CACHE BOOL

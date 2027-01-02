@@ -1,6 +1,6 @@
 # cuManaged integration
 
-cuSTL requires cuManaged 0.7.6 exactly as the CMake package `cu_managed`.
+cuSTL requires cuManaged 0.7.7 exactly as the CMake package `cu_managed`.
 That version provides the helper implementations cuSTL previously carried
 locally:
 
@@ -18,12 +18,18 @@ locally:
 cuSTL containers currently require their element and node types to satisfy
 `is_heap_aligned_v<T>` for the configured heap alignment. Over-aligned
 container element or node types are therefore rejected at compile time;
-over-aligned raw allocations available from cuManaged 0.7.6 are not yet
+over-aligned raw allocations available from cuManaged 0.7.7 are not yet
 used by cuSTL containers.
+
+For Pascal, cuManaged 0.7.7 supplies the pre-Volta device backoff, the
+per-warp serialization of direct heap allocations, and the documented
+one-lane-per-warp restriction for `system_mutex`. cuSTL's owning containers
+combine that heap behavior with their own warp-serialized critical sections;
+direct same-warp use of `system_mutex` by application code remains unsupported.
 
 ## System-scope atomics
 
-cuManaged 0.7.6's public system-scope atomic facade has two modes:
+cuManaged 0.7.7's public system-scope atomic facade has two modes:
 
 - `system_atomic_ref<T>` (`Local = true`, the default) uses
   `std::atomic_ref` on the host and `cuda::atomic_ref<T, thread_scope_system>`
@@ -33,7 +39,7 @@ cuManaged 0.7.6's public system-scope atomic facade has two modes:
 
 cuSTL does not use `system_atomic_ref` directly in its container code. In the
 default configuration its container lock is `cu_managed::system_mutex`, which
-cuManaged 0.7.6 implements through `system_atomic_ref<unsigned int, true>`.
+cuManaged 0.7.7 implements through `system_atomic_ref<unsigned int, true>`.
 That is the correct layer for a lock shared between host and device. The
 `std::atomic<bool>` used by one host test to coordinate host threads
 intentionally remains a host-only test primitive.
@@ -57,7 +63,10 @@ this area is:
 - `include/cu_stl/detail/synchronization.hpp` aliases the upstream system-scope
   lock and guard types by default. With `CU_STL_DEVICE_SCOPE_LOCKS=1` it provides
   a local device-scope mutex and matching guard types; locking is still
-  performed, only the atomic scope changes.
+  performed, only the atomic scope changes. It also includes
+  `detail/pascal_warp_serialization.hpp`, the cuSTL-local pre-Volta
+  warp-serialization wrapper; cuSTL does not include cuManaged's private
+  `warp_serial` helpers.
 - `include/cu_stl/detail/errors.hpp` contains cuSTL-specific host exceptions
   and device traps.
 - `cu_stl::vector`, `cu_stl::deque`, `cu_stl::basic_string`,

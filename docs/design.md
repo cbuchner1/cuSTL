@@ -117,10 +117,10 @@ and does not lock.
 
 The mutex word lives in the container object, which is usually in managed
 memory. By default `cu_stl::detail::mutex` aliases `cu_managed::system_mutex`
-from cuManaged 0.7.6. That mutex uses `std::atomic_ref` on the host and
+from cuManaged 0.7.7. That mutex uses `std::atomic_ref` on the host and
 `cuda::atomic_ref` with `cuda::thread_scope_system` on the device. Host
 contenders call `std::this_thread::yield()`; device contenders use a short
-`__nanosleep` backoff on SM 7x and newer.
+`__nanosleep` backoff on sm_70+ and a bounded `clock64()` spin on sm_60/sm_61.
 
 What is safe in the default configuration:
 
@@ -156,6 +156,83 @@ guarantee. If a CUDA kernel traps while holding the lock, the container can
 remain locked; after a kernel trap the CUDA context is already in an error
 state, so do not reuse the container.
 
+### Pre-Volta same-warp serialization
+
+On sm_60 and sm_61, lanes of a warp share a program counter and an active mask.
+If one lane holds the container lock while another lane of the same warp spins
+in `lock()`, the holder cannot run and release the lock; the warp deadlocks.
+System-scope atomics are available on Pascal but do not provide independent
+thread scheduling.
+
+cuSTL wraps every device-capable container lock site (549 of the 573 sites) in
+an internal macro from `include/cu_stl/detail/pascal_warp_serialization.hpp`,
+which is included by `detail/synchronization.hpp`. Of those, 404 critical
+sections return from the enclosing function and use
+`CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN`; the remaining 145 use
+`CU_STL_DETAIL_PASCAL_WARP_LOCKED`. On the pre-Volta device pass the plain
+macro adds a warp-uniform lane loop around the complete lock-guard lifetime: it
+snapshots the active lanes at the call site and activates one lane per
+iteration. That lane constructs the guard, executes the critical section, and
+releases the lock before the next lane is activated. The per-container lock is
+unchanged and still provides inter-warp, host-thread, and multi-device
+exclusion.
+
+The return wrapper keeps the same lane loop but runs the guarded block in a
+lambda and returns from a single exit after the loop. That avoids a ptxas/LLVM
+rewrite of a return inside the lane loop that hangs on sm_60/sm_61; it was
+observed with Clang 23 for member functions that return values. The lambda is
+typed with the enclosing function's return type, passed as the macro's first
+argument, so a reference result stays a reference and a value result is copied
+while the lock is still held.
+
+The remaining 24 lock sites are in `__host__`-only methods, which are never
+device-executed. They use the plain `CU_STL_DETAIL_HOST_LOCKED` guard scope
+instead, so a compiler that parses host-only methods during its device pass
+does not see device intrinsics in them.
+
+On sm_70+ and during the host compilation pass both macros expand to the
+original lock-guard if scope and discard the return type. No warp loop, ballot,
+lambda, or added memory ordering is emitted, so the wrappers add no code to
+Volta+ or host builds.
+
+The Pascal container contract has these limits:
+
+- It applies to cuSTL's own owning-container operations. Direct same-warp use of
+  `cu_managed::system_mutex` by application code remains unsupported, as
+  documented by cuManaged.
+- User callbacks that cuSTL invokes while a container lock is held (comparators,
+  hashers, allocators, and similar operations) must not use warp-collective or
+  block-collective primitives. Only one lane is active inside the guarded
+  block.
+- The wrapper is an internal implementation detail. Applications must not use
+  the `CU_STL_DETAIL_PASCAL_*` macros directly and must still treat references
+  and iterators as unsafe across concurrent mutation.
+- Returning critical sections are supported through
+  `CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN` and are covered by dedicated tests.
+  Device-capable blocks that use the plain macro must not contain a return;
+  `test_lock_site_source_check` enforces that and requires a return wrapper to
+  be the last statement of its function. The return wrapper handles the lvalue
+  reference and value results used by cuSTL containers; no container operation
+  returns an rvalue reference. The pre-Volta lane predicate is an opaque
+  noinline device call. Together with the single-exit return wrapper it keeps
+  ptxas and LLVM from rewriting the lane loop into the hanging branch-out form.
+  Neither detail is emitted on sm_70+ or the host. Container code does not use
+  `break`, `continue`, or `goto` that would bind to the internal lane loop.
+- The pre-Volta branch is selected by `__CUDA_ARCH__ < 700`, so sm_60 receives
+  the same implementation as sm_61. sm_61 is the first runtime-validated Pascal
+  target; sm_60 shares the code path but requires separate runtime validation.
+- The device algorithms are also validated on sm_61 for single-thread, block,
+  coalesced, thread-block tile sizes 1, 2, 4, 8, 16, and 32, and cooperative
+  grid scopes. The algorithms construct coalesced groups only at warp-uniform
+  points, so the pre-Volta active mask matches the intended group; grid
+  cooperative launch is supported from sm_60. NVIDIA specifies the general
+  coalesced-group API for sm_70+ (independent thread scheduling), so user-created
+  coalesced groups formed under divergence and match-based partitioning remain
+  outside the pre-Volta guarantee.
+- `CU_STL_DEVICE_SCOPE_LOCKS=1` keeps its device-only atomic scope and host
+  coherence limits. On sm_60/sm_61 that lock uses a bounded `clock64()` spin
+  instead of `__nanosleep`, and the same warp wrapper applies.
+
 ### Device-scope opt-out
 
 When the only contention is among threads on one device, define
@@ -166,6 +243,9 @@ changes. The device-side lock is faster where supported, but it is not coherent
 with host threads or with other devices. Host and device phases must not access
 the same container concurrently, and a container must not be shared concurrently
 between devices. Ordinary host/device synchronization boundaries still apply.
+The warp-serialized critical-section wrapper is independent of the lock scope,
+so device-scope builds receive the same pre-Volta protection while retaining
+the host/device coherence restriction.
 
 A target can select the device-scope lock through CMake:
 
@@ -233,9 +313,12 @@ The lock still serializes every public operation, and the win is workload
 dependent; measure the device-only path first. Changing the atomic scope does not
 change algorithmic contention: partitioning work across containers, avoiding
 per-element container operations in kernels, or using explicit parallel device
-algorithms is usually more important. The cuSTL test targets explicitly stay on
-system-scope locks so their host/device concurrency cases remain valid; the
-pinned-stack example exercises the device-scope opt-out.
+algorithms is usually more important. The main cuSTL test targets stay on
+system-scope locks so their host/device concurrency cases remain valid. The
+`test_warp_serialization_device_scope` and
+`test_pascal_locking_device_scope` targets exercise device-scope locks for
+device-only same-warp coverage, and the pinned-stack example exercises the
+per-target opt-out.
 
 ## Allocation and lifetime
 
@@ -243,7 +326,7 @@ pinned-stack example exercises the device-scope opt-out.
   initialized before any container storage, node, or raw buffer is constructed.
   Host-only use may instead run without an active heap through the explicit
   host fallback described below; that mode is not device-capable.
-- cuSTL uses cuManaged 0.7.6's lifetime helpers (`construct_at`, `destroy_at`,
+- cuSTL uses cuManaged 0.7.7's lifetime helpers (`construct_at`, `destroy_at`,
   `destroy_range`, `relocate_construct`) and RAII storage
   (`managed_raw_array<T, allocation_fallback::host_malloc>`, which delegates to
   the new `managed_raw_allocation`) directly from `<cu_managed/memory>`. The
@@ -417,9 +500,45 @@ On an nVidia TITAN V (compute capability 7.0, driver 580.196.11, CUDA 12.9),
 both compiler presets build and all CTest binaries pass. That includes the
 CUDA-thread concurrent writes, host/device concurrent vector writes and
 snapshots, local device-side container operations, device-created containers,
-and the two-translation-unit device-link test. The default suite contains 168
-GoogleTest cases across 16 test binaries. The complete nvcc test suite also
-passes `compute-sanitizer --tool memcheck` with zero errors.
+and the two-translation-unit device-link test. The default unit suite contains
+168 GoogleTest cases across 16 test binaries at the time of that run. The
+complete nvcc test suite also passes `compute-sanitizer --tool memcheck` with
+zero errors.
+
+On an NVIDIA Quadro P4000 (compute capability 6.1, driver 580.196.11, CUDA
+12.9, GCC 14.3.1, Clang 20.1.8/22.1.8/23.1.7, CMake 4.5.2), the top-level
+configure auto-detected sm_61 and the nvcc and all three Clang builds passed all
+23 CTest tests. The current default unit suite contains 208 GoogleTest cases
+across 21 test binaries, the opt-in stress binary adds 5 cases, and a separate
+source check verifies the 573 container lock sites (145 plain device warp-lock,
+404 returning device warp-lock, and 24 host-only). The run covered the low-level
+warp-serialization suite, the targeted Pascal container tests in both lock-scope
+variants, the 45-test device-algorithm suite (single-thread, block, coalesced,
+tile sizes 1, 2, 4, 8, 16, and 32, and cooperative grid scopes), the
+concurrency and stress suites, the two-translation-unit device-link test, and
+the lock-site source check. The `examples/device/concurrent_push_back` example
+reported the expected sorted range for 4x256 threads, and 20-repetition stress
+runs passed with nvcc and Clang. Clang 23 previously hung on container methods
+that returned from inside the lane loop; those sites now use the single-exit
+return wrapper and the full suite passes under Clang 20.1.8, 22.1.8, and
+23.1.7.
+
+Pre-change and post-change nvcc sm_70 PTX/SASS for a representative container
+kernel are byte-identical; the new return wrapper and the 404 return sites
+expand to the original lock-guard if on sm_70 and the host. The six `splice`
+methods whose early returns were replaced by guarded calls are the only Volta+
+source change. For a kernel exercising those splices, the sm_70 SASS went from
+14688 to 14656 instructions and the .b32 register count from 3556 to 3548, so
+the change did not increase code size or register pressure. sm_60 uses the same
+pre-Volta code path; the Pascal test sources compile for sm_60, but runtime
+validation on sm_60 hardware is still required.
+
+The CMake architecture selection was also checked on CUDA 13.5 without a GPU
+for nvcc and Clang 22 (portable fallback 75), with CMake 4.2.9 rejecting the
+Clang + CUDA 13 combination, and with a fake multi-GPU `nvidia-smi` input
+selecting `89;120` while warning about unsupported `61;50`. `CUDAARCHS=80` was
+preserved. An nvcc fat binary containing both sm_61 and sm_70 code also compiled
+from the Pascal test sources.
 
 Repeat the verification with:
 

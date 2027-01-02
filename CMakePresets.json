@@ -16,20 +16,33 @@
         "CMAKE_CUDA_COMPILER": "nvcc",
         "CMAKE_CUDA_HOST_COMPILER": "g++",
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "CMAKE_CUDA_ARCHITECTURES": "70",
         "CU_STL_BUILD_TESTS": "ON",
         "CU_STL_BUILD_EXAMPLES": "ON"
       }
     },
     {
       "name": "clang",
-      "displayName": "Clang 20+ as C++ and CUDA compiler",
+      "displayName": "Clang 20+ (22+ with CUDA 13) as C++ and CUDA compiler",
       "binaryDir": "${sourceDir}/build/clang",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_CUDA_COMPILER": "clang++",
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "CMAKE_CUDA_ARCHITECTURES": "70",
+        "CU_STL_BUILD_TESTS": "ON",
+        "CU_STL_BUILD_EXAMPLES": "ON"
+      }
+    },
+    {
+      "name": "pascal",
+      "displayName": "Pascal (sm_61) validation build",
+      "description": "Explicit sm_61 CUDA build for Pascal container validation.",
+      "binaryDir": "${sourceDir}/build/pascal",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_CUDA_COMPILER": "nvcc",
+        "CMAKE_CUDA_HOST_COMPILER": "g++",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_CUDA_ARCHITECTURES": "61",
         "CU_STL_BUILD_TESTS": "ON",
         "CU_STL_BUILD_EXAMPLES": "ON"
       }
@@ -74,6 +87,11 @@
       "jobs": 2
     },
     {
+      "name": "pascal",
+      "configurePreset": "pascal",
+      "jobs": 2
+    },
+    {
       "name": "host",
       "configurePreset": "host",
       "jobs": 2
@@ -98,6 +116,16 @@
     {
       "name": "clang",
       "configurePreset": "clang",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 1
+      }
+    },
+    {
+      "name": "pascal",
+      "configurePreset": "pascal",
       "output": {
         "outputOnFailure": true
       },

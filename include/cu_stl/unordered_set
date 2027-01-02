@@ -168,16 +168,18 @@ __host__ __device__ cu_stl::pair<iterator, bool> insert(
     }
     __host__ __device__ node_type extract(const_iterator position)
     {
-      detail::lock_guard guard(this->mutex_);
-      raw_node_type* target = this->extract_node_unlocked(position);
-      return node_type(target);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((node_type), detail::lock_guard guard(this->mutex_), {
+        raw_node_type* target = this->extract_node_unlocked(position);
+        return node_type(target);
+      });
     }
 
     __host__ __device__ node_type extract(const key_type& key)
     {
-      detail::lock_guard guard(this->mutex_);
-      raw_node_type* target = this->extract_node_unlocked(key);
-      return node_type(target);
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((node_type), detail::lock_guard guard(this->mutex_), {
+        raw_node_type* target = this->extract_node_unlocked(key);
+        return node_type(target);
+      });
     }
 
     __host__ __device__ insert_return_type insert(node_type&& handle)
@@ -185,11 +187,12 @@ __host__ __device__ cu_stl::pair<iterator, bool> insert(
       if(handle.empty())
         return insert_return_type{this->end_unlocked(), false, node_type()};
       raw_node_type* node = handle.release();
-      detail::lock_guard guard(this->mutex_);
-      auto result = this->insert_unique_node_unlocked(node);
-      if(!result.second)
-        return insert_return_type{result.first, false, node_type(node)};
-      return insert_return_type{result.first, true, node_type()};
+      CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((insert_return_type), detail::lock_guard guard(this->mutex_), {
+        auto result = this->insert_unique_node_unlocked(node);
+        if(!result.second)
+          return insert_return_type{result.first, false, node_type(node)};
+        return insert_return_type{result.first, true, node_type()};
+      });
     }
 
     __host__ __device__ iterator insert(const_iterator hint, node_type&& handle)

@@ -8,7 +8,7 @@ deliberate or reflect the current implementation.
 - Containers and their node types require `alignof(T) <=
   cu_managed::heap_config::dataAlignment` (16 bytes by default). Over-aligned
   element or node types are rejected at compile time by static assertions.
-  cuManaged 0.7.6 can over-align raw allocations, but cuSTL containers do
+  cuManaged 0.7.7 can over-align raw allocations, but cuSTL containers do
   not use that path yet. Raise the configured heap alignment if a container
   needs a larger alignment.
 - No exceptions in device code: allocation failure traps. Host allocation
@@ -21,6 +21,20 @@ deliberate or reflect the current implementation.
   for device-only contention but is not coherent with host threads or other
   devices. The setting must be consistent across every translation unit in a
   program.
+- Owning containers and device algorithms support compute capability 6.0 and
+  newer. sm_61 is the first runtime-validated Pascal target; sm_60 shares the
+  same pre-Volta code path but has not been runtime-validated. The device
+  algorithms are validated on sm_61 for single-thread, block, coalesced,
+  thread-block tile sizes 1, 2, 4, 8, 16, and 32, and cooperative grid scopes.
+  NVIDIA specifies the general coalesced-group API for sm_70+ (independent
+  thread scheduling); cuSTL forms coalesced groups only at warp-uniform points,
+  so user-created coalesced groups formed under divergence and match-based
+  partitioning (`match_any`, `match_all`, `labeled_partition`,
+  `binary_partition`) remain outside the pre-Volta guarantee. On sm_60/sm_61,
+  cuSTL's internal warp-serialized critical sections avoid the same-warp lock
+  deadlock, but direct same-warp use of `cu_managed::system_mutex` by
+  application code remains unsupported. User callbacks invoked while a
+  container lock is held must not use warp- or block-collective operations.
 - `map` and `set` use a treap, giving expected `O(log n)` operations. They do
   not provide a worst-case complexity guarantee.
 - Cross-type merge is available for `map`/`multimap`, `set`/`multiset`,

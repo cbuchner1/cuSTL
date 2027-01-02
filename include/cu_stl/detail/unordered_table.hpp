@@ -330,8 +330,10 @@ namespace cu_stl
             hash_(),
             equal_()
       {
-        detail::lock_guard guard(other.mutex_);
-        copy_from_unlocked(other);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+            detail::lock_guard guard(other.mutex_)) {
+          copy_from_unlocked(other);
+        }
       }
 
       __host__ __device__ unordered_table(unordered_table&& other)
@@ -343,18 +345,20 @@ namespace cu_stl
             hash_(),
             equal_()
       {
-        detail::lock_guard guard(other.mutex_);
-        bucket_storage_ = detail::move(other.bucket_storage_);
-        buckets_ = other.buckets_;
-        bucket_count_ = other.bucket_count_;
-        size_ = other.size_;
-        max_load_factor_ = other.max_load_factor_;
-        hash_ = detail::move(other.hash_);
-        equal_ = detail::move(other.equal_);
-        other.buckets_ = nullptr;
-        other.bucket_count_ = 8;
-        other.size_ = 0;
-        other.max_load_factor_ = 1.0f;
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+            detail::lock_guard guard(other.mutex_)) {
+          bucket_storage_ = detail::move(other.bucket_storage_);
+          buckets_ = other.buckets_;
+          bucket_count_ = other.bucket_count_;
+          size_ = other.size_;
+          max_load_factor_ = other.max_load_factor_;
+          hash_ = detail::move(other.hash_);
+          equal_ = detail::move(other.equal_);
+          other.buckets_ = nullptr;
+          other.bucket_count_ = 8;
+          other.size_ = 0;
+          other.max_load_factor_ = 1.0f;
+        }
       }
 
       __host__ __device__ ~unordered_table()
@@ -368,10 +372,12 @@ namespace cu_stl
       {
         if(this != &other)
         {
-          detail::dual_lock guard(mutex_, other.mutex_);
-          unordered_table replacement;
-          replacement.copy_from_unlocked(other);
-          swap_unlocked(replacement);
+          CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+              detail::dual_lock guard(mutex_, other.mutex_)) {
+            unordered_table replacement;
+            replacement.copy_from_unlocked(other);
+            swap_unlocked(replacement);
+          }
         }
         return *this;
       }
@@ -381,20 +387,22 @@ namespace cu_stl
       {
         if(this != &other)
         {
-          detail::dual_lock guard(mutex_, other.mutex_);
-          clear_nodes_unlocked();
-          deallocate_buckets_unlocked();
-          bucket_storage_ = detail::move(other.bucket_storage_);
-          buckets_ = other.buckets_;
-          bucket_count_ = other.bucket_count_;
-          size_ = other.size_;
-          max_load_factor_ = other.max_load_factor_;
-          hash_ = detail::move(other.hash_);
-          equal_ = detail::move(other.equal_);
-          other.buckets_ = nullptr;
-          other.bucket_count_ = 8;
-          other.size_ = 0;
-          other.max_load_factor_ = 1.0f;
+          CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+              detail::dual_lock guard(mutex_, other.mutex_)) {
+            clear_nodes_unlocked();
+            deallocate_buckets_unlocked();
+            bucket_storage_ = detail::move(other.bucket_storage_);
+            buckets_ = other.buckets_;
+            bucket_count_ = other.bucket_count_;
+            size_ = other.size_;
+            max_load_factor_ = other.max_load_factor_;
+            hash_ = detail::move(other.hash_);
+            equal_ = detail::move(other.equal_);
+            other.buckets_ = nullptr;
+            other.bucket_count_ = 8;
+            other.size_ = 0;
+            other.max_load_factor_ = 1.0f;
+          }
         }
         return *this;
       }
@@ -403,43 +411,49 @@ namespace cu_stl
       {
         if(this != &other)
         {
-          detail::dual_lock guard(mutex_, other.mutex_);
-          swap_unlocked(other);
+          CU_STL_DETAIL_PASCAL_WARP_LOCKED(
+              detail::dual_lock guard(mutex_, other.mutex_)) {
+            swap_unlocked(other);
+          }
         }
       }
 
       __host__ __device__ size_type size() const noexcept
       {
-        detail::lock_guard guard(mutex_);
-        return size_;
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((size_type), detail::lock_guard guard(mutex_), {
+          return size_;
+        });
       }
 
       __host__ __device__ bool empty() const noexcept
       {
-        detail::lock_guard guard(mutex_);
-        return size_ == 0;
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((bool), detail::lock_guard guard(mutex_), {
+          return size_ == 0;
+        });
       }
 
       __host__ __device__ iterator begin() noexcept
       {
-        detail::lock_guard guard(mutex_);
-        if(buckets_ == nullptr)
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+          if(buckets_ == nullptr)
+            return end_unlocked();
+          for(size_type index = 0; index < bucket_count_; ++index)
+            if(buckets_[index] != nullptr)
+              return iterator(buckets_[index], this, index);
           return end_unlocked();
-        for(size_type index = 0; index < bucket_count_; ++index)
-          if(buckets_[index] != nullptr)
-            return iterator(buckets_[index], this, index);
-        return end_unlocked();
+        });
       }
 
       __host__ __device__ const_iterator begin() const noexcept
       {
-        detail::lock_guard guard(mutex_);
-        if(buckets_ == nullptr)
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_iterator), detail::lock_guard guard(mutex_), {
+          if(buckets_ == nullptr)
+            return end_unlocked();
+          for(size_type index = 0; index < bucket_count_; ++index)
+            if(buckets_[index] != nullptr)
+              return const_iterator(buckets_[index], this, index);
           return end_unlocked();
-        for(size_type index = 0; index < bucket_count_; ++index)
-          if(buckets_[index] != nullptr)
-            return const_iterator(buckets_[index], this, index);
-        return end_unlocked();
+        });
       }
 
       __host__ __device__ const_iterator cbegin() const noexcept
@@ -449,14 +463,16 @@ namespace cu_stl
 
       __host__ __device__ iterator end() noexcept
       {
-        detail::lock_guard guard(mutex_);
-        return end_unlocked();
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+          return end_unlocked();
+        });
       }
 
       __host__ __device__ const_iterator end() const noexcept
       {
-        detail::lock_guard guard(mutex_);
-        return end_unlocked();
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_iterator), detail::lock_guard guard(mutex_), {
+          return end_unlocked();
+        });
       }
 
       __host__ __device__ const_iterator cend() const noexcept
@@ -466,51 +482,58 @@ namespace cu_stl
 
       __host__ __device__ local_iterator begin(size_type bucket_index) noexcept
       {
-        detail::lock_guard guard(mutex_);
-        return local_begin_unlocked(bucket_index);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((local_iterator), detail::lock_guard guard(mutex_), {
+          return local_begin_unlocked(bucket_index);
+        });
       }
 
       __host__ __device__ const_local_iterator begin(
           size_type bucket_index) const noexcept
       {
-        detail::lock_guard guard(mutex_);
-        return local_begin_unlocked(bucket_index);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_local_iterator), detail::lock_guard guard(mutex_), {
+          return local_begin_unlocked(bucket_index);
+        });
       }
 
       __host__ __device__ local_iterator end(size_type bucket_index) noexcept
       {
         (void)bucket_index;
-        detail::lock_guard guard(mutex_);
-        return local_iterator(nullptr, this);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((local_iterator), detail::lock_guard guard(mutex_), {
+          return local_iterator(nullptr, this);
+        });
       }
 
       __host__ __device__ const_local_iterator end(
           size_type bucket_index) const noexcept
       {
         (void)bucket_index;
-        detail::lock_guard guard(mutex_);
-        return const_local_iterator(nullptr, this);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_local_iterator), detail::lock_guard guard(mutex_), {
+          return const_local_iterator(nullptr, this);
+        });
       }
 
       __host__ __device__ const_local_iterator cbegin(
           size_type bucket_index) const noexcept
       {
-        detail::lock_guard guard(mutex_);
-        return local_begin_unlocked(bucket_index);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_local_iterator), detail::lock_guard guard(mutex_), {
+          return local_begin_unlocked(bucket_index);
+        });
       }
 
       __host__ __device__ const_local_iterator cend(
           size_type bucket_index) const noexcept
       {
         (void)bucket_index;
-        detail::lock_guard guard(mutex_);
-        return const_local_iterator(nullptr, this);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_local_iterator), detail::lock_guard guard(mutex_), {
+          return const_local_iterator(nullptr, this);
+        });
       }
 
       __host__ __device__ void clear() noexcept
       {
-        detail::lock_guard guard(mutex_);
-        clear_nodes_unlocked();
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+          clear_nodes_unlocked();
+        }
       }
 
       __host__ __device__ size_type max_size() const noexcept
@@ -520,51 +543,57 @@ namespace cu_stl
 
       __host__ __device__ float max_load_factor() const noexcept
       {
-        detail::lock_guard guard(mutex_);
-        return max_load_factor_;
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((float), detail::lock_guard guard(mutex_), {
+          return max_load_factor_;
+        });
       }
 
       __host__ __device__ void max_load_factor(float factor) noexcept
       {
-        detail::lock_guard guard(mutex_);
-        if(factor > 0.0f)
-          max_load_factor_ = factor;
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+          if(factor > 0.0f)
+            max_load_factor_ = factor;
+        }
       }
 
       __host__ __device__ float load_factor() const noexcept
       {
-        detail::lock_guard guard(mutex_);
-        if(bucket_count_ == 0)
-          return 0.0f;
-        return static_cast<float>(size_) /
-               static_cast<float>(bucket_count_);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((float), detail::lock_guard guard(mutex_), {
+          if(bucket_count_ == 0)
+            return 0.0f;
+          return static_cast<float>(size_) /
+                 static_cast<float>(bucket_count_);
+        });
       }
 
       __host__ __device__ size_type bucket_count() const noexcept
       {
-        detail::lock_guard guard(mutex_);
-        return bucket_count_;
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((size_type), detail::lock_guard guard(mutex_), {
+          return bucket_count_;
+        });
       }
 
       __host__ __device__ size_type bucket(const key_type& key) const
       {
-        detail::lock_guard guard(mutex_);
-        if(bucket_count_ == 0)
-          return 0;
-        return hash_(key) % bucket_count_;
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((size_type), detail::lock_guard guard(mutex_), {
+          if(bucket_count_ == 0)
+            return 0;
+          return hash_(key) % bucket_count_;
+        });
       }
 
       __host__ __device__ size_type bucket_size(
           size_type bucket_index) const
       {
-        detail::lock_guard guard(mutex_);
-        if(buckets_ == nullptr || bucket_index >= bucket_count_)
-          return 0;
-        size_type count = 0;
-        for(node* current = buckets_[bucket_index]; current != nullptr;
-            current = current->next)
-          ++count;
-        return count;
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((size_type), detail::lock_guard guard(mutex_), {
+          if(buckets_ == nullptr || bucket_index >= bucket_count_)
+            return 0;
+          size_type count = 0;
+          for(node* current = buckets_[bucket_index]; current != nullptr;
+              current = current->next)
+            ++count;
+          return count;
+        });
       }
 
       __host__ __device__ size_type max_bucket_count() const noexcept
@@ -574,61 +603,68 @@ namespace cu_stl
 
       __host__ __device__ void rehash(size_type count)
       {
-        detail::lock_guard guard(mutex_);
-        rehash_unlocked(count);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED(detail::lock_guard guard(mutex_)) {
+          rehash_unlocked(count);
+        }
       }
 
       __host__ __device__ void reserve(size_type count)
       {
-        detail::lock_guard guard(mutex_);
-        if(count == 0)
-          return;
-        const float load =
-            max_load_factor_ > 0.0f ? max_load_factor_ : 1.0f;
-        const size_type target =
-            static_cast<size_type>(static_cast<float>(count) / load) + 1;
-        rehash_unlocked(target);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((void), detail::lock_guard guard(mutex_), {
+          if(count == 0)
+            return;
+          const float load =
+              max_load_factor_ > 0.0f ? max_load_factor_ : 1.0f;
+          const size_type target =
+              static_cast<size_type>(static_cast<float>(count) / load) + 1;
+          rehash_unlocked(target);
+        });
       }
 
       __host__ __device__ hasher hash_function() const
       {
-        detail::lock_guard guard(mutex_);
-        return hash_;
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((hasher), detail::lock_guard guard(mutex_), {
+          return hash_;
+        });
       }
 
       __host__ __device__ key_equal key_eq() const
       {
-        detail::lock_guard guard(mutex_);
-        return equal_;
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((key_equal), detail::lock_guard guard(mutex_), {
+          return equal_;
+        });
       }
 
       __host__ __device__ iterator find(const key_type& key)
       {
-        detail::lock_guard guard(mutex_);
-        return find_unlocked(key);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+          return find_unlocked(key);
+        });
       }
 
       __host__ __device__ const_iterator find(
           const key_type& key) const
       {
-        detail::lock_guard guard(mutex_);
-        return find_const_unlocked(key);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((const_iterator), detail::lock_guard guard(mutex_), {
+          return find_const_unlocked(key);
+        });
       }
 
       __host__ __device__ size_type count(const key_type& key) const
       {
-        detail::lock_guard guard(mutex_);
-        if(buckets_ == nullptr)
-          return 0;
-        const size_type bucket = hash_(key) % bucket_count_;
-        size_type result = 0;
-        for(node* current = buckets_[bucket]; current != nullptr;
-            current = current->next)
-        {
-          if(equal_(key_of(current->value), key))
-            ++result;
-        }
-        return result;
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((size_type), detail::lock_guard guard(mutex_), {
+          if(buckets_ == nullptr)
+            return 0;
+          const size_type bucket = hash_(key) % bucket_count_;
+          size_type result = 0;
+          for(node* current = buckets_[bucket]; current != nullptr;
+              current = current->next)
+          {
+            if(equal_(key_of(current->value), key))
+              ++result;
+          }
+          return result;
+        });
       }
 
       __host__ __device__ bool contains(const key_type& key) const
@@ -639,86 +675,93 @@ namespace cu_stl
       __host__ __device__ cu_stl::pair<iterator, iterator> equal_range(
           const key_type& key)
       {
-        detail::lock_guard guard(mutex_);
-        iterator first = find_unlocked(key);
-        if(first == end_unlocked())
-          return cu_stl::pair<iterator, iterator>(first, first);
-        iterator last = first;
-        while(last != end_unlocked() &&
-              equal_(key_of(last.node_->value), key))
-          ++last;
-        return cu_stl::pair<iterator, iterator>(first, last);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((cu_stl::pair<iterator, iterator>), detail::lock_guard guard(mutex_), {
+          iterator first = find_unlocked(key);
+          if(first == end_unlocked())
+            return cu_stl::pair<iterator, iterator>(first, first);
+          iterator last = first;
+          while(last != end_unlocked() &&
+                equal_(key_of(last.node_->value), key))
+            ++last;
+          return cu_stl::pair<iterator, iterator>(first, last);
+        });
       }
 
       __host__ __device__ cu_stl::pair<const_iterator, const_iterator>
       equal_range(const key_type& key) const
       {
-        detail::lock_guard guard(mutex_);
-        const_iterator first = find_const_unlocked(key);
-        if(first == end_unlocked())
-          return cu_stl::pair<const_iterator, const_iterator>(first, first);
-        const_iterator last = first;
-        while(last != end_unlocked() &&
-              equal_(key_of(last.node_->value), key))
-          ++last;
-        return cu_stl::pair<const_iterator, const_iterator>(first, last);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((cu_stl::pair<const_iterator, const_iterator>), detail::lock_guard guard(mutex_), {
+          const_iterator first = find_const_unlocked(key);
+          if(first == end_unlocked())
+            return cu_stl::pair<const_iterator, const_iterator>(first, first);
+          const_iterator last = first;
+          while(last != end_unlocked() &&
+                equal_(key_of(last.node_->value), key))
+            ++last;
+          return cu_stl::pair<const_iterator, const_iterator>(first, last);
+        });
       }
 
       __host__ __device__ iterator erase(iterator position)
       {
-        detail::lock_guard guard(mutex_);
-        return erase_iterator_unlocked(position);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+          return erase_iterator_unlocked(position);
+        });
       }
 
       __host__ __device__ iterator erase(const_iterator position)
       {
-        detail::lock_guard guard(mutex_);
-        return erase_iterator_unlocked(position);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+          return erase_iterator_unlocked(position);
+        });
       }
 
       __host__ __device__ iterator erase(iterator first, iterator last)
       {
-        detail::lock_guard guard(mutex_);
-        while(first != last)
-          first = erase_iterator_unlocked(first);
-        return first;
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+          while(first != last)
+            first = erase_iterator_unlocked(first);
+          return first;
+        });
       }
 
       __host__ __device__ iterator erase(const_iterator first,
                                          const_iterator last)
       {
-        detail::lock_guard guard(mutex_);
-        iterator current = iterator(
-            const_cast<node*>(first.node_), this, first.bucket_);
-        while(current != last)
-          current = erase_iterator_unlocked(current);
-        return current;
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+          iterator current = iterator(
+              const_cast<node*>(first.node_), this, first.bucket_);
+          while(current != last)
+            current = erase_iterator_unlocked(current);
+          return current;
+        });
       }
 
       __host__ __device__ size_type erase(const key_type& key)
       {
-        detail::lock_guard guard(mutex_);
-        if(buckets_ == nullptr)
-          return 0;
-        const size_type bucket = hash_(key) % bucket_count_;
-        node** link = &buckets_[bucket];
-        size_type removed = 0;
-        while(*link != nullptr)
-        {
-          node* current = *link;
-          if(equal_(key_of(current->value), key))
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((size_type), detail::lock_guard guard(mutex_), {
+          if(buckets_ == nullptr)
+            return 0;
+          const size_type bucket = hash_(key) % bucket_count_;
+          node** link = &buckets_[bucket];
+          size_type removed = 0;
+          while(*link != nullptr)
           {
-            *link = current->next;
-            delete current;
-            --size_;
-            ++removed;
+            node* current = *link;
+            if(equal_(key_of(current->value), key))
+            {
+              *link = current->next;
+              delete current;
+              --size_;
+              ++removed;
+            }
+            else
+            {
+              link = &current->next;
+            }
           }
-          else
-          {
-            link = &current->next;
-          }
-        }
-        return removed;
+          return removed;
+        });
       }
 
     protected:
@@ -777,42 +820,48 @@ namespace cu_stl
       __host__ __device__ cu_stl::pair<iterator, bool> insert_unique(
           const value_type& value)
       {
-        detail::lock_guard guard(mutex_);
-        return insert_unique_unlocked(value);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((cu_stl::pair<iterator, bool>), detail::lock_guard guard(mutex_), {
+          return insert_unique_unlocked(value);
+        });
       }
 
       __host__ __device__ cu_stl::pair<iterator, bool> insert_unique(
           value_type&& value)
       {
-        detail::lock_guard guard(mutex_);
-        return insert_unique_unlocked(detail::move(value));
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((cu_stl::pair<iterator, bool>), detail::lock_guard guard(mutex_), {
+          return insert_unique_unlocked(detail::move(value));
+        });
       }
 
       template<class... Args>
       __host__ __device__ cu_stl::pair<iterator, bool> emplace_unique(
           Args&&... args)
       {
-        detail::lock_guard guard(mutex_);
-        return emplace_unique_unlocked(detail::forward<Args>(args)...);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((cu_stl::pair<iterator, bool>), detail::lock_guard guard(mutex_), {
+          return emplace_unique_unlocked(detail::forward<Args>(args)...);
+        });
       }
 
       __host__ __device__ iterator insert_multi(const value_type& value)
       {
-        detail::lock_guard guard(mutex_);
-        return insert_multi_unlocked(value);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+          return insert_multi_unlocked(value);
+        });
       }
 
       __host__ __device__ iterator insert_multi(value_type&& value)
       {
-        detail::lock_guard guard(mutex_);
-        return insert_multi_unlocked(detail::move(value));
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+          return insert_multi_unlocked(detail::move(value));
+        });
       }
 
       template<class... Args>
       __host__ __device__ iterator emplace_multi(Args&&... args)
       {
-        detail::lock_guard guard(mutex_);
-        return emplace_multi_unlocked(detail::forward<Args>(args)...);
+        CU_STL_DETAIL_PASCAL_WARP_LOCKED_RETURN((iterator), detail::lock_guard guard(mutex_), {
+          return emplace_multi_unlocked(detail::forward<Args>(args)...);
+        });
       }
 
       template<class... Args>
