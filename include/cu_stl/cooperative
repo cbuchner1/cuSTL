@@ -129,9 +129,9 @@ namespace cu_stl
   /**
    * Launch from any launch-plan-like object exposing public grid and block
    * fields. This deliberately imposes no dependency on the producer of the
-   * plan: Jacusi's LaunchPlan, an application-owned plan, or a cuSTL local
+   * plan: cuDense's LaunchPlan, an application-owned plan, or a cuSTL local
    * plan can all be passed here. If the plan also exposes a
-   * `dynamicSharedBytes` field (as Jacusi's shared-memory-aware LaunchPlan
+   * `dynamicSharedBytes` field (as cuDense's shared-memory-aware LaunchPlan
    * does), that dynamic shared-memory request is forwarded automatically.
    *
    * For a neutral cuLaunch plan, prefer launch_with_plan() instead; it applies
@@ -190,7 +190,7 @@ namespace cu_stl
    * The plan-aware helper performs validation, opt-in shared-memory setup,
    * per-launch carveout, and cooperative-grid occupancy checks in the neutral
    * launcher. coalesced_scope is intentionally not accepted here: it is a
-   * cooperative-group execution policy, not a Jacusi thread-scope alias.
+   * cooperative-group execution policy, not a cuDense thread-scope alias.
    */
   template<class Kernel, class... Args>
   __host__ cudaError_t launch_with_plan(

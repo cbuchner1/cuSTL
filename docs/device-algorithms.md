@@ -229,7 +229,7 @@ cudaError_t error = cu_stl::launch<cu_stl::execution::grid_scope>(
   adds explicit stream and shared-memory arguments.
 - `launch<Scope>(kernel, plan, args...)` accepts any launch-plan-like object
   with public `grid` and `block` fields. The plan type is not coupled to
-  cuSTL; Jacusi's `LaunchPlan` or an application-owned plan can be passed
+  cuSTL; cuDense's `LaunchPlan` or an application-owned plan can be passed
   directly without adding a package dependency. If the plan object also has a
   `dynamicSharedBytes` field, that dynamic shared-memory request is forwarded
   to the launch; plans without the field use zero dynamic shared memory.
@@ -247,7 +247,7 @@ cudaError_t error = cu_stl::launch<cu_stl::execution::grid_scope>(
   `launch_with_plan(kernel, prepared, stream, args...)`.
   `prepare_launch<Scope>(kernel, plan, prepared)` provides the same caching for
   a neutral plan, and prepared launches are scope-checked.
-- `execution::thread_scope` maps to Jacusi's Thread execution scope: one
+- `execution::thread_scope` maps to cuDense's Thread execution scope: one
   independent work item per thread with ordinary launch semantics. It is
   distinct from `coalesced_scope`, which remains a cooperative-group execution
   policy and is not accepted as a neutral Thread-scope alias.

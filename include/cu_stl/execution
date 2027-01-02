@@ -95,7 +95,7 @@ namespace cu_stl
     };
 
     /**
-     * Host tag for a Jacusi-style Thread-scope launch: one independent work
+     * Host tag for a cuDense-style Thread-scope launch: one independent work
      * item per thread, with ordinary (non-cooperative) launch semantics.
      * This is distinct from coalesced_scope, which describes a cooperative
      * group execution policy rather than a launch team size.
